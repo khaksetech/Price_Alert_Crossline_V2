@@ -6,7 +6,7 @@
  * the server answers. Closing the tab does not lose them.
  */
 import { API_URL } from './config';
-import { duration, lineName, coinName, price , type Side } from './format';
+import { duration, hitText, coinName, price , type Side } from './format';
 import { load, save } from './saved';
 import { getState, setState, toast } from './store';
 import type { Drawing, HitEvent } from './types';
@@ -266,7 +266,7 @@ export const reload = () => refresh();
 
 // -------------------------------------------------------- telling the person
 
-export const hitTitle = (e: HitEvent) => `${coinName(e.symbol)} hit your ${lineName(e.kind).toLowerCase()}`;
+export const hitTitle = (e: HitEvent) => `${coinName(e.symbol)} ${hitText(e.kind)}`;
 export const lateBy = (e: HitEvent): string | null =>
   e.foundAt - e.hitAt > 60_000 ? duration(e.foundAt - e.hitAt) : null;
 

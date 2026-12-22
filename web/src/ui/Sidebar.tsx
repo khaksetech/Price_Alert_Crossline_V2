@@ -1,3 +1,4 @@
+import { isPriceAlert } from '../format';
 import { setState, useStore, type State, type View } from '../store';
 import { BrandMark, Icon, type IconName } from './icons';
 import { go } from './nav';
@@ -44,6 +45,7 @@ export function Sidebar() {
   const user = useStore((s) => s.user);
   const signedIn = useStore((s) => s.signedIn);
   const watching = useStore((s) => s.drawings.filter((d) => d.alert?.status === 'active').length);
+  const prices = useStore((s) => s.drawings.filter((d) => d.alert?.status === 'active' && isPriceAlert(d)).length);
   const unseen = useStore((s) => s.events.filter((e) => !e.seen).length);
   const page = (name: View) => ({ active: view === name, onClick: () => go(name) });
   const dialog = (name: 'account' | 'telegram') => () => setState({ dialog: name, menu: false });
@@ -68,7 +70,8 @@ export function Sidebar() {
           </div>
           <div className="nav-group">
             <span className="nav-group-label">Alerts</span>
-            <Item icon="lines" label="Chart Lines" badge={watching} {...page('lines')} />
+            <Item icon="price" label="Price Alerts" badge={prices} {...page('price')} />
+            <Item icon="lines" label="Chart Lines" badge={watching - prices} {...page('lines')} />
             <Item icon="logs" label="Alert Logs" badge={unseen} {...page('logs')} />
           </div>
           <div className="nav-group">
@@ -81,7 +84,7 @@ export function Sidebar() {
           <span className="status-dot" />
           <div>
             <strong>{trouble?.long ?? SERVER_TEXT[server].long}</strong>
-            <small>{trouble ? trouble.small : signedIn ? `${watching} ${watching === 1 ? 'line' : 'lines'} watched` : 'Sign in to turn them on'}</small>
+            <small>{trouble ? trouble.small : signedIn ? `${watching} ${watching === 1 ? 'alert' : 'alerts'} on` : 'Sign in to turn them on'}</small>
           </div>
           <span className="sidebar-status-wave" aria-hidden="true">
             <i />

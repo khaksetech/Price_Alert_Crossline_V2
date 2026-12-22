@@ -1,3 +1,4 @@
+import { isPriceAlert } from '../format';
 import { setState, useStore } from '../store';
 import { clearHistory } from './confirm';
 import { Icon, type IconName } from './icons';
@@ -56,7 +57,7 @@ export function Home() {
               Market <strong>Binance Spot and Futures</strong>
             </span>
             <span>
-              Watching <strong>{watching === 1 ? '1 line' : `${watching} lines`}</strong>
+              Watching <strong>{watching === 1 ? '1 alert' : `${watching} alerts`}</strong>
             </span>
             {telegram?.available && (
               <span>
@@ -78,8 +79,8 @@ export function Home() {
       </section>
       <section className="metric-grid" aria-label="Totals">
         <Metric label="Coins" value={coins} hint="In your watchlist" icon="coins" />
-        <Metric label="Chart lines" value={drawings.length} hint="Drawn" icon="lines" />
-        <Metric label="Line alerts" value={watching} hint="Watching now" icon="bell" />
+        <Metric label="Chart lines" value={drawings.filter((d) => !isPriceAlert(d)).length} hint="Drawn" icon="lines" />
+        <Metric label="Alerts" value={watching} hint="Watching now" icon="bell" />
         <Metric label="Hits" value={events.length} hint="Recent" icon="logs" />
       </section>
       <section className="content-card">
@@ -130,7 +131,8 @@ export function Watchlist() {
 }
 
 export function Lines() {
-  const drawings = useStore((s) => s.drawings);
+  const all = useStore((s) => s.drawings);
+  const drawings = all.filter((d) => !isPriceAlert(d));
   const signedIn = useStore((s) => s.signedIn);
   const active = drawings.filter((d) => d.alert?.status === 'active');
   const rest = drawings.filter((d) => d.alert?.status !== 'active').reverse();

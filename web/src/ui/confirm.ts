@@ -1,4 +1,4 @@
-import { coinName, lineName, price } from '../format';
+import { coinName, isPriceAlert, lineName, price } from '../format';
 import { levelNow } from '../line';
 import { clearEvents, removeDrawing } from '../server';
 import { getState, setState } from '../store';
@@ -10,9 +10,9 @@ export function deleteLine(line: Drawing): void {
   const watched = line.alert?.status === 'active';
   setState({
     confirm: {
-      title: 'Delete this line?',
-      text: `${coinName(line.symbol)} ${lineName(line.kind, line.extend).toLowerCase()} at ${price(levelNow(line))}. ${
-        watched ? 'Its alert is on and will be deleted too.' : 'You cannot undo this.'
+      title: isPriceAlert(line) ? 'Delete this price alert?' : 'Delete this line?',
+      text: `${coinName(line.symbol)} ${lineName(line.kind, line.extend).toLowerCase()} ${isPriceAlert(line) ? '' : 'at '}${price(levelNow(line))}. ${
+        !watched ? 'You cannot undo this.' : isPriceAlert(line) ? 'It is on now.' : 'Its alert is on and will be deleted too.'
       }`,
       yes: 'Yes, delete',
       run: () => removeDrawing(line.id),

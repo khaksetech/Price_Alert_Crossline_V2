@@ -64,9 +64,9 @@ const watchSpot = watcher('spot');
 const watchFutures = watcher('futures');
 
 function sync(): void {
-  const { symbol, watchlist, drawings } = getState();
+  const { symbol, priceCoin, watchlist, drawings } = getState();
   const armed = drawings.filter((d) => d.alert?.status === 'active').map((d) => d.symbol);
-  const wanted = [...new Set([symbol, ...watchlist, ...armed])].sort();
+  const wanted = [...new Set([symbol, ...(priceCoin ? [priceCoin] : []), ...watchlist, ...armed])].sort();
   watchSpot(wanted.filter((s) => sideOf(s) === 'spot'));
   watchFutures(wanted.filter((s) => sideOf(s) === 'futures'));
 }

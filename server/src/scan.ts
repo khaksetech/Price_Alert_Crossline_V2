@@ -41,9 +41,29 @@ export function touches(
   const v1 = priceAt(line, a);
   const v2 = priceAt(line, b);
   const before = prevClose ?? candle.o;
+  if (line.kind === 'above' || line.kind === 'below') {
+    return crosses(line, candle, before, candleEnd - candle.open > LENGTH['1s']);
+  }
   const low = Math.min(candle.l, before);
   const high = Math.max(candle.h, before);
   return high >= Math.min(v1, v2) && low <= Math.max(v1, v2);
+}
+
+/**
+ * Price alerts care about the direction. "Above 450" needs a price under 450
+ * first and then 450 or more, so it stays quiet while price is already higher.
+ * A big candle hides the order of its high and low: there this only says "maybe".
+ */
+function crosses(line: Line, candle: Candle, before: number, maybe: boolean): boolean {
+  // Mirror "below" so that both directions use the same rule.
+  const up = line.kind === 'above';
+  const level = up ? line.p1 : -line.p1;
+  const start = up ? before : -before;
+  const high = up ? candle.h : -candle.l;
+  const low = up ? candle.l : -candle.h;
+  const close = up ? candle.c : -candle.c;
+  if (maybe) return Math.min(start, low) < level && high >= level;
+  return (start < level && high >= level) || (low < level && close >= level);
 }
 
 export function hitOf(line: Line, candle: Candle): Hit {

@@ -305,6 +305,34 @@ test('futures refused at this location: the app is told, and spot alerts still w
   await wait(2500); // let the spike pass before the next test
 });
 
+test('price alerts: above and below, awake and asleep', async () => {
+  exchange.price = () => 100;
+  messages.length = 0;
+  const set = (kind: string, p: number, more = {}) => draw({ kind, p1: p, p2: p, ...more });
+  const above = await set('above', 105);
+  const wrongWay = await set('below', 105); // price is already below, so it must first go above
+  await wait(4500);
+  const jump = nowSecond() + 1;
+  exchange.price = (s) => (s < jump ? 100 : 110);
+  assert.equal((await until('cross above', eventFor(above))).hitAt, jump * 1000);
+  assert.equal((await eventFor(above)()).kind, 'above');
+  await wait(2500);
+  assert.equal(await eventFor(wrongWay)(), undefined, 'going up is not crossing below');
+  await until('message', async () => messages.length === 1);
+  assert.match(messages[0]!.text, /BTCUSDT crossed above your price ⬆️\nPrice: 105\.00/);
+
+  const already = await set('above', 105); // already above it
+  await kill('SIGKILL');
+  const fall = nowSecond() + 2;
+  exchange.price = (s) => (s < jump ? 100 : s < fall ? 110 : 100);
+  await wait(5500);
+  await wake();
+  assert.equal((await until('cross below while asleep', eventFor(wrongWay))).hitAt, fall * 1000);
+  assert.equal(await eventFor(already)(), undefined);
+  await api('DELETE', `/api/drawings/${already}`);
+  await wait(2000);
+});
+
 test('moving a line moves its alert, and old prices do not count', async () => {
   const spike = nowSecond() - 5;
   exchange.price = (s) => (s === spike ? 151 : 100);

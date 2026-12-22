@@ -20,7 +20,7 @@ export interface Confirm {
   run: () => void;
 }
 
-export type View = 'home' | 'chart' | 'watchlist' | 'lines' | 'logs';
+export type View = 'home' | 'chart' | 'watchlist' | 'price' | 'lines' | 'logs';
 
 export interface State {
   view: View;
@@ -52,6 +52,8 @@ export interface State {
   /** Lines with a change that the server has not confirmed yet. */
   saving: string[];
   dialog: 'account' | 'symbols' | 'telegram' | null;
+  /** Coin chosen in the price alert form. null: the coin on the chart. */
+  priceCoin: string | null;
   /** A question that waits for yes or cancel. */
   confirm: Confirm | null;
   toasts: Toast[];
@@ -59,7 +61,11 @@ export interface State {
 
 const wide = typeof window !== 'undefined' && window.innerWidth >= 1240;
 export const COLORS = ['#78b7ff', '#b99cff', '#ff9ac2', '#8fd0c0'];
+/** Price alerts have their own colors: up and down. */
+export const ALERT_COLORS = { above: '#5fd6a3', below: '#ff8a95' };
 export const LIGHT_INKS: Record<string, string> = {
+  '#5fd6a3': '#1b8f62',
+  '#ff8a95': '#c43b4a',
   '#78b7ff': '#2673c9',
   '#b99cff': '#7a52d1',
   '#ff9ac2': '#c2417a',
@@ -91,6 +97,7 @@ let state: State = {
   unsaved: 0,
   saving: [],
   dialog: null,
+  priceCoin: null,
   confirm: null,
   toasts: [],
 };

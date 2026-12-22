@@ -1,4 +1,4 @@
-import { coinName, lineName, pair, percent, price, sideOf, when } from '../format';
+import { coinName, isPriceAlert, lineName, pair, percent, price, sideOf, when } from '../format';
 import { hasEnded, levelNow } from '../line';
 import { useQuote } from '../prices';
 import { hitTitle, lateBy, removeAlert, setAlert } from '../server';
@@ -62,10 +62,10 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
         <span className="line-swatch" style={{ background: line.color }} />
         <span className="row-copy">
           <strong>
-            {coinName(line.symbol)} {lineName(line.kind, line.extend).toLowerCase()}
+            {coinName(line.symbol)} {lineName(line.kind, line.extend).toLowerCase()} {isPriceAlert(line) && price(target)}
           </strong>
           <small>
-            <span className="mono">{price(target)}</span>
+            {isPriceAlert(line) ? quote && `${price(quote.last)} now` : <span className="mono">{price(target)}</span>}
             {ended ? ' (line has ended)' : away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
           </small>
           {!small && armed && <small>{saving ? 'Saving the alert' : `Since ${when(line.alert!.armedAt)}`}</small>}
@@ -85,7 +85,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
           <Icon name="bell" size={15} />
         </button>
         {!small && (
-          <button className="icon-button danger" aria-label="Delete line" title="Delete line" onClick={() => deleteLine(line)}>
+          <button className="icon-button danger" aria-label={isPriceAlert(line) ? 'Delete price alert' : 'Delete line'} title="Delete" onClick={() => deleteLine(line)}>
             <Icon name="trash" size={15} />
           </button>
         )}

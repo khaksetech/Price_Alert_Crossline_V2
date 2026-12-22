@@ -13,6 +13,12 @@ export function openCoin(symbol: string): void {
   setState({ symbol, selected: null, view: 'chart', menu: false, dialog: null });
 }
 
+/** A coin was chosen in the coin list. Where it goes depends on the page that asked. */
+export function pickCoin(symbol: string): void {
+  if (getState().view === 'price') setState({ priceCoin: symbol, dialog: null });
+  else openCoin(symbol);
+}
+
 export function openLine(line: Drawing): void {
   setState({ symbol: line.symbol, selected: line.id, view: 'chart' });
 }

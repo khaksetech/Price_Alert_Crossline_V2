@@ -814,6 +814,63 @@ input:focus {
   transform: rotate(-3deg);
 }
 
+/* ------------------------------------------------------------ price alerts */
+.price-fields {
+  display: grid;
+  grid-template-columns: auto auto minmax(130px, 1fr) minmax(130px, 1fr);
+  align-items: end;
+  gap: 14px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.price-form :is(input, .pair-button, .ways) {
+  height: 46px;
+}
+.price-form .pair-button {
+  width: 100%;
+  font-weight: 400;
+}
+.price-form .pair-button svg {
+  margin-left: auto;
+}
+.price-form input[inputmode] {
+  font-family: var(--mono);
+  font-size: 16px;
+}
+.price-form input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.ways button {
+  flex: 1;
+  height: 100%;
+  min-width: 116px;
+  white-space: nowrap;
+}
+.ways .above[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--up) 17%, transparent);
+  color: var(--live-text);
+}
+.ways .below[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--down) 17%, transparent);
+  color: var(--bad-text);
+}
+.price-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+}
+.price-foot .button {
+  min-height: 42px;
+  padding: 0 20px;
+}
+
 /* ------------------------------------------------------------------- chart */
 .page-content.chart {
   width: auto;
@@ -983,7 +1040,7 @@ input:focus {
 .inspector-copy strong {
   font-size: 13.5px;
 }
-.swatches {
+.swatches:not([hidden]) {
   display: flex;
 }
 .swatches button {
@@ -1280,7 +1337,23 @@ dialog.confirm {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+@media (max-width: 1100px) {
+  .price-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
 @media (max-width: 640px) {
+  .price-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .price-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .row-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .page-header {
     height: 58px;
     padding: 0 12px;

@@ -351,7 +351,7 @@ export class Engine {
         return true;
       });
       if (!saved) return;
-      console.log(`${alert.symbol} hit a ${alert.line.kind} line at ${new Date(hit.time).toISOString()}`);
+      console.log(`${alert.symbol} hit a line (${alert.line.kind}) at ${new Date(hit.time).toISOString()}`);
       this.touch(alert.userId);
       this.outboxWaiting = true;
       void this.deliver();

@@ -33,7 +33,7 @@ const Credentials = z.object({
 
 const DrawingBody = z.object({
   symbol: SymbolName,
-  kind: z.enum(['horizontal', 'trend']),
+  kind: z.enum(['horizontal', 'trend', 'above', 'below']),
   t1: Time,
   p1: Price,
   t2: Time,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock, untilClose } from '../bars';
 import { ChartController, type ChartColors, type Tool } from '../chart/controller';
-import { coinName, pair, percent, price, sideOf } from '../format';
+import { coinName, isPriceAlert, pair, percent, price, sideOf } from '../format';
 import type { Line } from '../line';
 import { useQuote } from '../prices';
 import { saveDrawing, serverTime } from '../server';
@@ -118,7 +118,12 @@ export function ChartView() {
   useEffect(() => chart?.setColor(color), [chart, color]);
   useEffect(() => chart?.setColors(readColors()), [chart, theme]);
   useEffect(
-    () => chart?.setDrawings(drawings.filter((d) => d.symbol === symbol), selected, saving),
+    () => chart?.setDrawings(
+        // A price alert is on the chart while it is on, or when it was opened from a list.
+        drawings.filter((d) => d.symbol === symbol && (!isPriceAlert(d) || d.alert?.status === 'active' || d.id === selected)),
+        selected,
+        saving,
+      ),
     [chart, drawings, symbol, selected, saving],
   );
   useEffect(() => {

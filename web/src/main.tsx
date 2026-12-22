@@ -9,10 +9,11 @@ import { ChartView } from './ui/ChartView';
 import { Dialogs } from './ui/Dialogs';
 import { Header } from './ui/Header';
 import { Home, Lines, Logs, Watchlist } from './ui/pages';
+import { PriceAlerts } from './ui/PriceAlerts';
 import { Sidebar } from './ui/Sidebar';
 import { Toasts } from './ui/Toasts';
 
-const PAGES = { home: Home, chart: ChartView, watchlist: Watchlist, lines: Lines, logs: Logs };
+const PAGES = { home: Home, chart: ChartView, watchlist: Watchlist, price: PriceAlerts, lines: Lines, logs: Logs };
 
 document.documentElement.dataset.theme = getState().theme;
 

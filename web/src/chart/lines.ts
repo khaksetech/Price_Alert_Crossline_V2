@@ -37,7 +37,7 @@ export interface Shape {
 /** Where a line runs across the visible chart, or null when it is out of view. */
 export function shapeOf(line: Line, at: Projection): Shape | null {
   const width = at.width();
-  if (line.kind === 'horizontal') {
+  if (line.kind !== 'trend') {
     const y = at.y(line.p1);
     return y === null ? null : { x1: 0, y1: y, x2: width, y2: y };
   }
@@ -102,7 +102,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
       };
     };
     this.labels = this.drawings
-      .filter((d) => d.kind === 'horizontal' || d.id === this.selected || d.alert?.status === 'active')
+      .filter((d) => d.kind !== 'trend' || d.id === this.selected || d.alert?.status === 'active')
       .filter((d) => levelNow(d) > 0)
       .map((d) => label(d));
     if (this.draft?.kind === 'horizontal') this.labels.push(label(this.draft));
@@ -207,7 +207,7 @@ const BELL =
 
 export function handlesOf(line: Line, at: Projection): [number, number][] {
   const points: [number | null, number | null][] =
-    line.kind === 'horizontal'
+    line.kind !== 'trend'
       ? [[at.width() / 2, at.y(line.p1)]]
       : [
           [at.x(line.t1), at.y(line.p1)],

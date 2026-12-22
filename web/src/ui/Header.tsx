@@ -6,6 +6,7 @@ const TITLES: Record<View, { icon: IconName; title: string; about: string }> = {
   home: { icon: 'home', title: 'Overview', about: 'Your alerts and the latest hits' },
   chart: { icon: 'chart', title: 'Live Chart', about: 'Live Binance candles and your alert lines' },
   watchlist: { icon: 'coins', title: 'Watchlist', about: 'The coins you follow, with live prices' },
+  price: { icon: 'price', title: 'Price Alerts', about: 'Get an alert when price crosses above or below your price' },
   lines: { icon: 'lines', title: 'Chart Lines', about: 'Every trend line and horizontal line you drew' },
   logs: { icon: 'logs', title: 'Alert Logs', about: 'Every time price hit one of your lines' },
 };

@@ -8,6 +8,13 @@ interface HitEvent {
   time_zone: string;
 }
 
+const WHAT: Record<string, string> = {
+  horizontal: 'hit your horizontal line',
+  trend: 'hit your trend line',
+  above: 'crossed above your price ⬆️',
+  below: 'crossed below your price ⬇️',
+};
+
 export const LATE_AFTER = 60_000;
 
 export function formatPrice(value: number): string {
@@ -35,7 +42,7 @@ export function alertMessage(e: HitEvent): string {
     second: '2-digit',
   });
   const lines = [
-    `🔔 ${e.symbol.replace(/\.P$/, ' Futures')} hit your ${e.kind === 'trend' ? 'trend line' : 'horizontal line'}`,
+    `🔔 ${e.symbol.replace(/\.P$/, ' Futures')} ${WHAT[e.kind] ?? 'hit your line'}`,
     `Price: ${formatPrice(e.line_price)}`,
     `Time: ${when}`,
   ];

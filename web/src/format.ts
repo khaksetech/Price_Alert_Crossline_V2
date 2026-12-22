@@ -50,5 +50,16 @@ export function duration(ms: number): string {
   return `${m}m`;
 }
 
-export const lineName = (kind: 'horizontal' | 'trend', extend = true) =>
-  kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';
+type Kind = 'horizontal' | 'trend' | 'above' | 'below';
+
+export const isPriceAlert = (line: { kind: Kind }) => line.kind === 'above' || line.kind === 'below';
+
+export function lineName(kind: Kind, extend = true): string {
+  if (kind === 'above') return 'Crosses above';
+  if (kind === 'below') return 'Crosses below';
+  return kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';
+}
+
+/** What happened, for messages: "hit your trend line". */
+export const hitText = (kind: Kind) =>
+  kind === 'above' || kind === 'below' ? `crossed ${kind} your price` : `hit your ${lineName(kind).toLowerCase()}`;

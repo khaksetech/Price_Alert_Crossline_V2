@@ -5,7 +5,7 @@ import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegr
 import { getState, setState, useStore, type Confirm } from '../store';
 import { removeCoin } from './confirm';
 import { BrandMark, Icon } from './icons';
-import { openCoin } from './nav';
+import { pickCoin } from './nav';
 import { SideTabs } from './SideTabs';
 
 const close = () => setState({ dialog: null });
@@ -133,7 +133,10 @@ function Symbols() {
   const [search, setSearch] = useState('');
   const watchlist = useStore((s) => s.watchlist);
 
-  const [side, setSide] = useState<Side>(() => sideOf(getState().symbol));
+  const [side, setSide] = useState<Side>(() => {
+    const { view, priceCoin, symbol } = getState();
+    return sideOf((view === 'price' && priceCoin) || symbol);
+  });
 
   useEffect(() => {
     let current = true;
@@ -168,7 +171,7 @@ function Symbols() {
         className="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (found[0]) openCoin(found[0].symbol);
+          if (found[0]) pickCoin(found[0].symbol);
         }}
       >
         <Icon name="search" size={18} />
@@ -179,7 +182,7 @@ function Symbols() {
           const added = watchlist.includes(t.symbol);
           return (
             <li key={t.symbol} className="row">
-              <button className="row-open" onClick={() => openCoin(t.symbol)}>
+              <button className="row-open" onClick={() => pickCoin(t.symbol)}>
                 <span className="coin-mark">{pair(t.symbol)[0].slice(0, 1)}</span>
                 <span className="row-copy">
                   <strong>{pair(t.symbol)[0]}</strong>

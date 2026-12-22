@@ -51,6 +51,52 @@ function bruteForce(line: Line, from: number, to: number, price: (t: number) => 
   return null;
 }
 
+const alertAt = (kind: 'above' | 'below', p: number): Line => ({ ...flat(p), kind });
+
+test('above and below need the right direction', async () => {
+  const at = (n: number) => T0 + n * 1000;
+  // 100, up to 110 at second 5000, back to 100 at 9000, down to 90 at 12000, up to 100 at 15000
+  const price = (t: number) => (t < at(5000) ? 100 : t < at(9000) ? 110 : t < at(12_000) ? 100 : t < at(15_000) ? 90 : 100);
+  const find = async (line: Line, from: number) => {
+    const hit = await firstHit(line, at(from), at(30_000), source(price));
+    return hit && (hit.time - T0) / 1000;
+  };
+  assert.equal(await find(alertAt('above', 105), 0), 5000);
+  assert.equal(await find(alertAt('below', 105), 0), 9000, 'passing upwards does not count');
+  assert.equal(await find(alertAt('below', 95), 0), 12_000);
+  assert.equal(await find(alertAt('above', 95), 0), 15_000, 'already above: waits until it comes back from under');
+  assert.equal(await find(alertAt('above', 105), 6000), null, 'already above and never back');
+  assert.equal(await find(alertAt('above', 110), 0), 5000, 'reaching the price exactly counts');
+});
+
+test('above and below agree with the slow way on 300 random markets', async () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let hits = 0;
+  for (let i = 0; i < 300; i++) {
+    const [a, b, c] = [random() * 6, random() * 6, random() * 6];
+    const price = (t: number) => {
+      const s = (t - T0) / 1000;
+      return 100 + 3 * Math.sin(s / 9000 + a) + Math.sin(s / 700 + b) + 0.3 * Math.sin(s / 11 + c);
+    };
+    const from = T0 + Math.floor(random() * 5000) * 1000;
+    const to = from + Math.floor(random() * 80_000) * 1000;
+    const line = alertAt(random() < 0.5 ? 'above' : 'below', 94 + random() * 12);
+    let expected: number | null = null;
+    for (let t = from, before = price(from - 1000); t < to; t += 1000) {
+      const p = price(t);
+      if (line.kind === 'above' ? before < line.p1 && p >= line.p1 : before > line.p1 && p <= line.p1) {
+        expected = t;
+        break;
+      }
+      before = p;
+    }
+    assert.equal((await firstHit(line, from, to, source(price)))?.time ?? null, expected, `market ${i}`);
+    if (expected) hits++;
+  }
+  assert.ok(hits > 50 && hits < 290, `${hits} hits`);
+});
+
 test('plan covers the whole period with no gap and no overlap', () => {
   for (const length of [5_000, 70_000, 3_700_000, 86_400_000, 30 * 86_400_000 + 7_000]) {
     let at = T0;

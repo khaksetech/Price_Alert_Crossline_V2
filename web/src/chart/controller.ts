@@ -534,7 +534,7 @@ export class ChartController {
     if (!point || !origin) return;
     grip.moved = true;
     const line = { ...grip.start };
-    if (line.kind === 'horizontal') {
+    if (line.kind !== 'trend') {
       line.p1 = line.p2 = point.price;
     } else if (grip.part === 'all') {
       const dt = point.time - origin.time;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { lineName, price, sideOf, when } from '../format';
+import { isPriceAlert, lineName, price, sideOf, when } from '../format';
 import { hasEnded, levelNow } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
 import { COLORS, getState, setState, useStore } from '../store';
@@ -10,7 +10,7 @@ import { Icon } from './icons';
 function describe(line: Drawing, digits: number, saving: boolean): string {
   const alert = line.alert;
   const level = price(levelNow(line), digits);
-  const now = line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
+  const now = isPriceAlert(line) ? `${lineName(line.kind)} ${level}` : line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
   if (alert?.status === 'triggered' && alert.hitAt) return `Hit ${when(alert.hitAt)}`;
   if (hasEnded(line)) return `Ended ${when(line.t2)}. Extend it right to use an alert`;
   if (alert?.status !== 'active') return `${now}, no alert`;
@@ -56,10 +56,10 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
     <section className="inspector" aria-label="Selected line">
       <span className="line-swatch" style={{ background: line.color }} />
       <div className="inspector-copy">
-        <strong>{lineName(line.kind, line.extend)}</strong>
+        <strong>{isPriceAlert(line) ? 'Price alert' : lineName(line.kind, line.extend)}</strong>
         <small>{describe(line, digits, saving)}</small>
       </div>
-      <span className="swatches">
+      <span className="swatches" hidden={isPriceAlert(line)}>
         {COLORS.map((color) => (
           <button
             key={color}
