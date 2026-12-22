@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { checkPassword, hashPassword, Limiter, Tokens } from './auth.js';
+import { checkSources } from './check.js';
 import type { Db } from './db.js';
 import type { Engine } from './engine.js';
 import type { Line } from './line.js';
@@ -110,6 +111,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await engine.awake;
     await engine.catchUpAll();
     return { ok: true, watching: engine.activeCount };
+  });
+
+  /** Open it in a browser to see which exchanges this server can read. */
+  app.get('/check', async (_request, reply) => {
+    reply.type('text/plain; charset=utf-8').header('cache-control', 'no-store');
+    return checkSources();
   });
 
   // --------------------------------------------------------------- accounts
