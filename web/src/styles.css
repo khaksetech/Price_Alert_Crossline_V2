@@ -416,6 +416,9 @@ input:focus {
   background: var(--live);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 14%, transparent);
 }
+.blind .status-dot {
+  background: var(--bad);
+}
 .waking .status-dot,
 .checking .status-dot {
   background: var(--accent-fill);
@@ -529,6 +532,11 @@ input:focus {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+}
+.connection-state.blind {
+  border-color: color-mix(in srgb, var(--bad) 30%, transparent);
+  background: color-mix(in srgb, var(--bad) 9%, transparent);
+  color: var(--bad-text);
 }
 .connection-state.live,
 .state-pill.live {

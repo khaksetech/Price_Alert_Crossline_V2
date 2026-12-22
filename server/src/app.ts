@@ -155,6 +155,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/api/poll', async (request) => ({
     rev: `${boot}:${engine.revision(who(request))}`,
     ready: engine.ready,
+    prices: engine.prices(who(request)),
     now: Date.now(),
   }));
 

@@ -41,6 +41,6 @@ export function alertMessage(e: HitEvent): string {
   ];
   if (e.note) lines.push(`Note: ${e.note}`);
   const late = e.found_at - e.hit_at;
-  if (late > LATE_AFTER) lines.push(`Late by ${duration(late)}: the server was asleep when it happened.`);
+  if (late > LATE_AFTER) lines.push(`Late by ${duration(late)}: the server was asleep or could not read prices.`);
   return lines.join('\n');
 }

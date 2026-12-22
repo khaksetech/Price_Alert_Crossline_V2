@@ -346,7 +346,8 @@ export class ChartController {
     this.color = color;
   }
 
-  setDrawings(drawings: Drawing[], selected: string | null): void {
+  setDrawings(drawings: Drawing[], selected: string | null, saving: string[]): void {
+    this.layer.saving = saving;
     const held = this.grip?.moved ? this.layer.drawings.find((d) => d.id === this.grip!.id) : undefined;
     this.layer.drawings = held ? drawings.map((d) => (d.id === held.id ? held : d)) : drawings;
     this.layer.selected = selected;

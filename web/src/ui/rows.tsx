@@ -53,6 +53,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
   const status = line.alert?.status ?? 'none';
   const [label, look] = STATUS[status];
   const armed = status === 'active';
+  const saving = useStore((s) => s.saving.includes(line.id));
   return (
     <li className="row">
       <button className="row-open" onClick={() => openLine(line)}>
@@ -65,9 +66,10 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
             <span className="mono">{price(target)}</span>
             {away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
           </small>
+          {!small && armed && <small>{saving ? 'Saving the alert' : `Since ${when(line.alert!.armedAt)}`}</small>}
           {line.alert?.note && <small>{line.alert.note}</small>}
         </span>
-        {!small && <span className={`pill ${look}`}>{label}</span>}
+        {!small && <span className={`pill ${armed && saving ? '' : look}`}>{armed && saving ? 'Saving' : label}</span>}
       </button>
       <span className="row-actions">
         <button
@@ -103,7 +105,7 @@ export function HitRow({ event }: { event: HitEvent }) {
             {when(event.hitAt)}
             {event.note && `, ${event.note}`}
           </small>
-          {late && <small className="late">Found {late} later, the server was asleep</small>}
+          {late && <small className="late">Found {late} later, when the server could check again</small>}
         </span>
         <span className="row-price">
           <strong>{price(event.price)}</strong>

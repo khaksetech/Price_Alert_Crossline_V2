@@ -57,6 +57,8 @@ export class LineLayer implements ISeriesPrimitive<Time> {
   draft: Draft | null = null;
   selected: string | null = null;
   hovered: string | null = null;
+  /** Lines the server has not confirmed yet. Their bell is empty. */
+  saving: string[] = [];
   private requestUpdate: () => void = () => {};
   private labels: ISeriesPrimitiveAxisView[] = [];
   private readonly views: IPrimitivePaneView[];
@@ -131,7 +133,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     ctx.globalAlpha = 1;
 
     if (saved?.alert?.status === 'triggered' && saved.alert.hitAt) this.drawHit(ctx, saved, saved.alert.hitAt);
-    if (saved?.alert?.status === 'active') this.drawBell(ctx, shape);
+    if (saved?.alert?.status === 'active') this.drawBell(ctx, shape, this.saving.includes(saved.id));
     if (strong) this.drawHandles(ctx, line);
     ctx.restore();
   }
@@ -163,18 +165,23 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     ctx.restore();
   }
 
-  private drawBell(ctx: CanvasRenderingContext2D, s: Shape): void {
+  private drawBell(ctx: CanvasRenderingContext2D, s: Shape, saving: boolean): void {
     const x = Math.min(s.x2, this.at.width()) - 22;
     if (x < s.x1) return;
     const y = s.y1 + ((s.y2 - s.y1) * (x - s.x1)) / (s.x2 - s.x1 || 1);
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, 10, 0, Math.PI * 2);
-    ctx.fillStyle = this.style.alert;
+    ctx.fillStyle = saving ? this.style.handle : this.style.alert;
     ctx.fill();
+    if (saving) {
+      ctx.strokeStyle = this.style.alert;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     ctx.translate(x - 6, y - 6.5);
     ctx.scale(0.5, 0.5);
-    ctx.fillStyle = this.style.onAlert;
+    ctx.fillStyle = saving ? this.style.alert : this.style.onAlert;
     ctx.fill(new Path2D(BELL));
     ctx.restore();
   }

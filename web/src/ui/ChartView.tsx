@@ -93,6 +93,7 @@ export function ChartView() {
   const selected = useStore((s) => s.selected);
   const focus = useStore((s) => s.focus);
   const panel = useStore((s) => s.panel);
+  const saving = useStore((s) => s.saving);
   const quote = useQuote(symbol);
   const [base, quoteCoin] = pair(symbol);
 
@@ -118,8 +119,8 @@ export function ChartView() {
   useEffect(() => chart?.setColor(color), [chart, color]);
   useEffect(() => chart?.setColors(readColors()), [chart, theme]);
   useEffect(
-    () => chart?.setDrawings(drawings.filter((d) => d.symbol === symbol), selected),
-    [chart, drawings, symbol, selected],
+    () => chart?.setDrawings(drawings.filter((d) => d.symbol === symbol), selected, saving),
+    [chart, drawings, symbol, selected, saving],
   );
   useEffect(() => {
     if (!chart || status !== 'ready' || focus?.symbol !== symbol) return;

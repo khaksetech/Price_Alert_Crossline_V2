@@ -104,7 +104,7 @@ export function leave(): void {
   clearTimeout(pollTimer);
   save('token', null);
   save('queue', []);
-  setState({ signedIn: false, user: null, drawings: [], events: [], selected: null, server: 'idle', unsaved: 0 });
+  setState({ signedIn: false, user: null, drawings: [], events: [], selected: null, server: 'idle', unsaved: 0, saving: [] });
 }
 
 function sessionOver(): void {
@@ -133,7 +133,6 @@ async function refresh(): Promise<void> {
     drawings: data.drawings,
     events: data.events,
     user: { username: data.username, telegram: data.telegram },
-    server: data.ready ? 'live' : 'checking',
   });
   announce(data.events);
 }
@@ -144,10 +143,12 @@ export function poll(): void {
   void (async () => {
     try {
       const sent = Date.now();
-      const status = await call<{ rev: string; ready: boolean; now: number }>('GET', '/api/poll');
+      const status = await call<{ rev: string; ready: boolean; prices?: 'ok' | 'gap' | 'blind'; now: number }>('GET', '/api/poll');
       const trip = Date.now() - sent;
       if (trip < 3000) save('skew', (skew = Math.round(status.now + trip / 2 - Date.now())));
-      setState({ server: status.ready ? 'live' : 'checking' });
+      setState({
+        server: status.prices === 'blind' ? 'blind' : status.ready && status.prices !== 'gap' ? 'live' : 'checking',
+      });
       if (status.rev !== knownRevision && !queue.length) await refresh();
       void flush();
     } catch (error) {
@@ -161,11 +162,16 @@ export function poll(): void {
 
 // ------------------------------------------------------------------ sending
 
+function showQueue(): void {
+  const saving = queue.map((c) => c.path.match(/^\/api\/drawings\/([^/]+)/)?.[1]).filter((id) => id !== undefined);
+  setState({ unsaved: queue.length, saving });
+}
+
 function send(change: Change): void {
   queue.push(change);
   changes++;
   save('queue', queue);
-  setState({ unsaved: queue.length });
+  showQueue();
   void flush();
 }
 
@@ -185,7 +191,7 @@ async function flush(): Promise<void> {
       }
       queue.shift();
       save('queue', queue);
-      setState({ unsaved: queue.length });
+      showQueue();
     }
   } finally {
     sending = false;
@@ -321,7 +327,7 @@ function playSound(): void {
 }
 
 export function startServer(): void {
-  setState({ unsaved: queue.length });
+  showQueue();
   if (token) {
     poll();
     void flush();

@@ -40,9 +40,14 @@ export interface State {
   focus: { symbol: string; time: number } | null;
   user: { username: string; telegram: { available: boolean; connected: boolean } } | null;
   signedIn: boolean;
-  /** waking: Render is starting. checking: it is reading the prices it missed. */
-  server: 'idle' | 'waking' | 'checking' | 'live';
+  /**
+   * waking: Render is starting. checking: it is reading the prices it missed.
+   * blind: it runs, but Binance gives it no prices.
+   */
+  server: 'idle' | 'waking' | 'checking' | 'blind' | 'live';
   unsaved: number;
+  /** Lines with a change that the server has not confirmed yet. */
+  saving: string[];
   dialog: 'account' | 'symbols' | 'telegram' | null;
   /** A question that waits for yes or cancel. */
   confirm: Confirm | null;
@@ -80,6 +85,7 @@ let state: State = {
   signedIn: load<string | null>('token', null) !== null,
   server: load<string | null>('token', null) ? 'waking' : 'idle',
   unsaved: 0,
+  saving: [],
   dialog: null,
   confirm: null,
   toasts: [],

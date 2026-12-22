@@ -2,19 +2,21 @@ import { useState } from 'react';
 import { lineName, price, when } from '../format';
 import { priceAt } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
-import { COLORS, setState } from '../store';
+import { COLORS, setState, useStore } from '../store';
 import type { Drawing } from '../types';
 import { deleteLine } from './confirm';
 import { Icon } from './icons';
 
-function describe(line: Drawing, digits: number): string {
+function describe(line: Drawing, digits: number, saving: boolean): string {
   const alert = line.alert;
   const level = price(priceAt(line, Date.now()), digits);
   const now = line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
   if (alert?.status === 'triggered' && alert.hitAt) return `Hit ${when(alert.hitAt)}`;
   if (alert?.status === 'expired') return 'The line ended before price reached it';
   if (alert?.status !== 'active') return `${now}, no alert`;
-  return line.kind === 'trend' && !line.extend ? `${now}, watching until ${when(line.t2)}` : `${now}, watching`;
+  if (saving) return `${now}, saving the alert`;
+  const since = `${now}, watching since ${when(alert.armedAt)}`;
+  return line.kind === 'trend' && !line.extend ? `${since} until ${when(line.t2)}` : since;
 }
 
 /** Replaces the help text under the chart when a line is selected. */
@@ -22,6 +24,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(line.alert?.note ?? '');
   const armed = line.alert?.status === 'active';
+  const saving = useStore((s) => s.saving.includes(line.id));
 
   if (editing && !armed) {
     return (
@@ -49,7 +52,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
       <span className="line-swatch" style={{ background: line.color }} />
       <div className="inspector-copy">
         <strong>{lineName(line.kind)}</strong>
-        <small>{describe(line, digits)}</small>
+        <small>{describe(line, digits, saving)}</small>
       </div>
       <span className="swatches">
         {COLORS.map((color) => (

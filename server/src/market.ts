@@ -8,32 +8,39 @@ export class UnknownSymbol extends Error {}
 /** Public Binance spot prices over HTTP. No API key is needed. */
 export class Market {
   private preferred = 0;
-  private blockedUntil = 0;
+  /** Hosts that told us to wait, and until when. */
+  private readonly blocked = new Map<string, number>();
 
   constructor(private readonly hosts: string[]) {}
 
   async get(path: string): Promise<unknown> {
     let lastError: unknown;
     for (let attempt = 0; attempt < this.hosts.length * 2; attempt++) {
-      const pause = this.blockedUntil - Date.now();
-      if (pause > 0) throw new Error(`Binance asked us to wait ${Math.ceil(pause / 1000)}s`);
       const index = (this.preferred + attempt) % this.hosts.length;
+      const host = this.hosts[index]!;
+      const pause = (this.blocked.get(host) ?? 0) - Date.now();
+      if (pause > 0) {
+        lastError ??= new Error(`Binance asked us to wait ${Math.ceil(pause / 1000)}s`);
+        continue;
+      }
       try {
-        const res = await fetch(this.hosts[index] + path, { signal: AbortSignal.timeout(10_000) });
+        const res = await fetch(host + path, { signal: AbortSignal.timeout(10_000) });
         if (res.ok) {
+          const data = await res.json();
           this.preferred = index;
-          return await res.json();
+          return data;
         }
         if (res.status === 429 || res.status === 418) {
           const seconds = Number(res.headers.get('retry-after')) || 60;
-          this.blockedUntil = Date.now() + seconds * 1000;
-          throw new Error('Binance rate limit reached');
+          this.blocked.set(host, Date.now() + seconds * 1000);
+          lastError = new Error(`Binance rate limit reached, waiting ${seconds}s`);
+          continue;
         }
         const text = await res.text();
         if (res.status === 400 && text.includes('-1121')) throw new UnknownSymbol('Unknown coin pair');
         lastError = new Error(`Binance answered ${res.status}`);
       } catch (error) {
-        if (error instanceof UnknownSymbol || this.blockedUntil > Date.now()) throw error;
+        if (error instanceof UnknownSymbol) throw error;
         lastError = error;
       }
       await wait(250 * (attempt + 1));

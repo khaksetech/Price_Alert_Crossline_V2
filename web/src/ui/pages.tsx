@@ -1,6 +1,7 @@
 import { setState, useStore } from '../store';
 import { clearHistory } from './confirm';
 import { Icon, type IconName } from './icons';
+import { SERVER_TEXT } from './Sidebar';
 import { go } from './nav';
 import { CoinRow, Empty, HitRow, LineRow, SignInFirst } from './rows';
 
@@ -35,7 +36,9 @@ export function Home() {
     ? ['Draw a line, get an alert', 'Sign in, draw a trend line or a horizontal line on the chart, and turn on its alert.']
     : live
       ? ['Your alerts are being watched', 'If the server falls asleep, it checks every price it missed as soon as it wakes up.']
-      : ['The alert server is waking up', 'This takes about a minute. Then it checks every price it missed.'];
+      : server === 'blind'
+        ? ['The server can’t read Binance prices', 'It keeps trying. When prices are back, it checks everything it missed.']
+        : ['The alert server is waking up', 'This takes about a minute. Then it checks every price it missed.'];
 
   return (
     <div className="page-stack">
@@ -43,7 +46,7 @@ export function Home() {
         <div className="hero-copy">
           <span className={`state-pill ${live ? 'live' : ''}`}>
             <i />
-            {live ? 'Live' : signedIn ? 'Waking up' : 'Off'}
+            {signedIn ? SERVER_TEXT[server].short : 'Off'}
           </span>
           <h2>{title}</h2>
           <p>{text}</p>

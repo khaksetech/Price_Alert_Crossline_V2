@@ -89,6 +89,8 @@ This starts the real server, kills it, moves the price through a line, starts it
 
 ## Good to know
 
+- The small status at the bottom of the menu tells the truth: "Alerts are live" means your lines are really being checked. "Can't read Binance prices" means alerts will come late.
+- An empty bell on a line means the alert is still being saved. A gold bell means it is on.
 - Prices are Binance spot prices. Futures prices are slightly different.
 - An alert fires once. Choose "Set alert again" to use the line again.
 - "Clear history" in Alert Logs deletes past hits from the database. Lines and active alerts stay.

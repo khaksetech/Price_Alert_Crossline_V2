@@ -205,6 +205,32 @@ test('exchange unreachable for a while: the gap is filled afterwards', async () 
   assert.equal((await until('hit in the gap', eventFor(id), 40_000)).hitAt, spike * 1000);
 });
 
+test('Binance refuses price history after waking: live hits still arrive, missed ones follow later', async () => {
+  exchange.price = () => 100;
+  const missed = await draw({ p1: 170, p2: 170 });
+  const live = await draw({ p1: 60, p2: 60 });
+  await wait(1500);
+  await kill('SIGKILL');
+  const asleep = nowSecond() + 1;
+  exchange.price = (s) => (s === asleep ? 171 : 100);
+  await wait(3000);
+  exchange.refuse = true;
+  await wake();
+  await wait(5000);
+  const dip = nowSecond() + 1;
+  exchange.price = (s) => (s === asleep ? 171 : s === dip ? 59 : 100);
+  try {
+    const event = await until('live hit while history is refused', eventFor(live), 12_000);
+    assert.equal(event.hitAt, dip * 1000);
+    assert.equal((await api('GET', '/api/poll')).prices, 'gap');
+    assert.equal(await eventFor(missed)(), undefined);
+  } finally {
+    exchange.refuse = false;
+  }
+  assert.equal((await until('missed hit', eventFor(missed), 40_000)).hitAt, asleep * 1000);
+  assert.equal((await api('GET', '/api/poll')).prices, 'ok');
+});
+
 test('moving a line moves its alert, and old prices do not count', async () => {
   const spike = nowSecond() - 5;
   exchange.price = (s) => (s === spike ? 151 : 100);

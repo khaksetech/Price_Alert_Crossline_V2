@@ -6,6 +6,7 @@ export const SERVER_TEXT: Record<State['server'], { short: string; long: string 
   idle: { short: 'Not signed in', long: 'Alerts are off' },
   waking: { short: 'Waking up', long: 'Server is waking up' },
   checking: { short: 'Checking', long: 'Checking missed prices' },
+  blind: { short: 'No prices', long: 'Can’t read Binance prices' },
   live: { short: 'Live', long: 'Alerts are live' },
 };
 
@@ -65,7 +66,7 @@ export function Sidebar() {
           <span className="status-dot" />
           <div>
             <strong>{SERVER_TEXT[server].long}</strong>
-            <small>{signedIn ? `${watching} ${watching === 1 ? 'line' : 'lines'} watched` : 'Sign in to turn them on'}</small>
+            <small>{server === 'blind' ? 'Alerts will come late' : signedIn ? `${watching} ${watching === 1 ? 'line' : 'lines'} watched` : 'Sign in to turn them on'}</small>
           </div>
           <span className="sidebar-status-wave" aria-hidden="true">
             <i />

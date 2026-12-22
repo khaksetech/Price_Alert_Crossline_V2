@@ -15,9 +15,19 @@ export interface ActiveAlert {
   version: string;
   /** Every price before this moment has been compared with the line. */
   checkedUntil: number;
+  /** Live prices were compared up to here, even if a period before them is still unread. */
+  liveUntil: number;
+  /** A live hit that waits a moment, in case the unread period holds an earlier one. */
+  liveHit: Hit | null;
   busy: boolean;
   retryAt: number;
 }
+
+/** What a caller gives us. The rest is kept by the engine. */
+type NewAlert = Pick<ActiveAlert, 'id' | 'userId' | 'symbol' | 'line' | 'version' | 'checkedUntil'>;
+
+/** ok: up to date. gap: live prices are watched, a past period is not read yet. blind: no prices at all. */
+export type PriceState = 'ok' | 'gap' | 'blind';
 
 const SECOND = 1000;
 /** Leave the newest seconds to the live feed; the exchange may still be writing them. */
@@ -25,6 +35,9 @@ const SETTLE = 3 * SECOND;
 const SWEEP_EVERY = 15 * SECOND;
 const QUIET = 20 * SECOND;
 const SAVE_EVERY = 30 * 60 * SECOND;
+/** How long a live hit waits for the unread period before it is reported anyway. */
+const HIT_PATIENCE = 4 * SECOND;
+const STALE = 60 * SECOND;
 
 /**
  * Watches every active alert.
@@ -32,6 +45,9 @@ const SAVE_EVERY = 30 * 60 * SECOND;
  *  - Awake: one-second candles arrive live and are compared with each line.
  *  - After any gap (Render slept, restarted, lost its connection): the missed
  *    period is read from the exchange's price history and checked the same way.
+ *
+ *  - If the exchange refuses the history (shared addresses run into limits), live
+ *    prices are still compared, so a hit happening now is never held back.
  *
  * `checkedUntil` is the only thing needed to resume. An alert that is still
  * active has not been hit before it, so checking a period twice does no harm.
@@ -45,6 +61,7 @@ export class Engine {
   private readonly stream: Stream;
   private outboxWaiting = true;
   private sending: Promise<void> | null = null;
+  private sendAgain = false;
   ready = false;
   /** Settles when the first check after waking up is finished. */
   readonly awake: Promise<void>;
@@ -103,7 +120,7 @@ export class Engine {
   }
 
   /** Start watching a line. Replaces any earlier alert on the same line. */
-  arm(alert: Omit<ActiveAlert, 'busy' | 'retryAt'>): void {
+  arm(alert: NewAlert): void {
     this.add(alert);
     void this.catchUp(alert.symbol);
   }
@@ -116,6 +133,18 @@ export class Engine {
     group?.delete(alert);
     if (!group?.size) this.bySymbol.delete(alert.symbol);
     this.stream.setSymbols(this.bySymbol.keys());
+  }
+
+  /** Can this person's lines be checked right now? */
+  prices(userId: string): PriceState {
+    const limit = Date.now() - STALE;
+    let state: PriceState = 'ok';
+    for (const alert of this.alerts.values()) {
+      if (alert.userId !== userId) continue;
+      if (Math.max(alert.checkedUntil, alert.liveUntil) < limit) return 'blind';
+      if (alert.checkedUntil < limit || alert.retryAt > Date.now()) state = 'gap';
+    }
+    return state;
   }
 
   get activeCount(): number {
@@ -139,9 +168,9 @@ export class Engine {
     await Promise.all([worker(), worker(), worker()]);
   }
 
-  private add(alert: Omit<ActiveAlert, 'busy' | 'retryAt'>): void {
+  private add(alert: NewAlert): void {
     this.disarm(alert.id);
-    const full: ActiveAlert = { ...alert, busy: false, retryAt: 0 };
+    const full: ActiveAlert = { ...alert, liveUntil: 0, liveHit: null, busy: false, retryAt: 0 };
     this.alerts.set(full.id, full);
     let group = this.bySymbol.get(full.symbol);
     if (!group) this.bySymbol.set(full.symbol, (group = new Set()));
@@ -155,12 +184,38 @@ export class Engine {
     const recent = this.stream.recent(symbol);
     const coveredFrom = recent[0]?.open ?? Infinity;
     let gap = false;
-    for (const alert of this.bySymbol.get(symbol) ?? []) {
-      if (alert.busy) continue;
-      if (alert.checkedUntil >= coveredFrom) this.checkLive(alert, recent);
-      else gap = true;
+    for (const alert of [...(this.bySymbol.get(symbol) ?? [])]) {
+      if (alert.checkedUntil < coveredFrom) {
+        gap = true;
+        this.checkAhead(alert, recent, coveredFrom);
+      } else if (!alert.busy) {
+        this.checkLive(alert, recent);
+      }
     }
     if (gap) void this.catchUp(symbol);
+  }
+
+  /**
+   * There is an unread period before the live candles. Watch the live ones anyway.
+   * A hit waits a few seconds, because reading the period may turn up an earlier one.
+   */
+  private checkAhead(alert: ActiveAlert, recent: readonly Candle[], coveredFrom: number): void {
+    if (!alert.liveHit) {
+      for (let i = 0; i < recent.length; i++) {
+        const candle = recent[i]!;
+        const end = candle.open + SECOND;
+        const from = Math.max(alert.liveUntil, coveredFrom);
+        if (end <= from) continue;
+        if (touches(alert.line, candle, end, from, recent[i - 1]?.c ?? null)) {
+          alert.liveHit = hitOf(alert.line, candle);
+          break;
+        }
+        alert.liveUntil = end;
+      }
+    }
+    if (alert.liveHit && Date.now() - alert.liveHit.time > HIT_PATIENCE + SECOND) {
+      void this.fire(alert, alert.liveHit);
+    }
   }
 
   private checkLive(alert: ActiveAlert, recent: readonly Candle[]): void {
@@ -174,8 +229,9 @@ export class Engine {
         void this.fire(alert, hitOf(alert.line, candle));
         return;
       }
-      alert.checkedUntil = end;
+      alert.checkedUntil = alert.liveUntil = end;
     }
+    alert.liveHit = null;
     this.expireIfOver(alert);
   }
 
@@ -241,6 +297,7 @@ export class Engine {
   // ------------------------------------------------------------------ results
 
   private async fire(alert: ActiveAlert, hit: Hit): Promise<void> {
+    if (this.alerts.get(alert.id) !== alert) return; // already reported, moved or removed
     this.disarm(alert.id);
     try {
       const saved = await this.db.tx(async (query) => {
@@ -272,7 +329,7 @@ export class Engine {
       console.log(`${alert.symbol} hit a ${alert.line.kind} line at ${new Date(hit.time).toISOString()}`);
       this.touch(alert.userId);
       this.outboxWaiting = true;
-      if (this.ready) void this.deliver();
+      void this.deliver();
     } catch (error) {
       console.error('Could not save a hit, trying again:', (error as Error).message);
       if (this.alerts.has(alert.id)) return; // set again by the user meanwhile
@@ -296,9 +353,18 @@ export class Engine {
 
   /** Send waiting Telegram messages. They stay in the database until Telegram accepts them. */
   private deliver(): Promise<void> {
-    this.sending ??= this.doDeliver()
+    if (this.sending) {
+      this.sendAgain = true; // a new hit came in while older ones are being sent
+      return this.sending;
+    }
+    this.sending = this.doDeliver()
       .catch((error) => console.warn('Telegram delivery will be tried again:', error.message))
-      .finally(() => (this.sending = null));
+      .finally(() => {
+        this.sending = null;
+        if (!this.sendAgain) return;
+        this.sendAgain = false;
+        void this.deliver();
+      });
     return this.sending;
   }
 

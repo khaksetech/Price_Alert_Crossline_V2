@@ -9,6 +9,8 @@ const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 60480
 export class FakeExchange {
   requests = 0;
   down = false;
+  /** Price history is refused, as when a shared address used up its limit. Live prices still work. */
+  refuse = false;
   /** Prices looked at per candle. 3600 is exact for one hour. */
   samples = 3600;
   /** Coins that trade so little that no live candles are sent. */
@@ -25,6 +27,9 @@ export class FakeExchange {
       res.setHeader('access-control-allow-origin', '*');
       res.setHeader('content-type', 'application/json');
       if (this.down) return void res.writeHead(503).end('{}');
+      if (this.refuse) {
+        return void res.writeHead(429, { 'retry-after': '3' }).end('{"code":-1003,"msg":"Too much request weight used"}');
+      }
       const q = url.searchParams;
       if (url.pathname.endsWith('/klines')) {
         const len = this.length(q.get('interval')!);
