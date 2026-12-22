@@ -10,6 +10,19 @@ export const SERVER_TEXT: Record<State['server'], { short: string; long: string 
   live: { short: 'Live', long: 'Alerts are live' },
 };
 
+/** What to say when the server can't read a market. */
+export function blindText({ sides, refused }: NonNullable<State['blind']>): { short: string; long: string; small: string } {
+  const only = sides.length === 1 ? sides[0] : null;
+  const small = refused
+    ? 'Binance refuses this server'
+    : only
+      ? `${only === 'futures' ? 'Spot' : 'Futures'} alerts still work`
+      : 'Alerts will come late';
+  if (only === 'futures') return { short: 'No Futures alerts', long: 'Futures alerts don’t work', small };
+  if (only === 'spot') return { short: 'No Spot alerts', long: 'Spot alerts don’t work', small };
+  return { short: 'No prices', long: 'Can’t read Binance prices', small };
+}
+
 function Item({ icon, label, active, badge, onClick }: { icon: IconName; label: string; active?: boolean; badge?: number; onClick: () => void }) {
   return (
     <button className="nav-item" aria-current={active ? 'page' : undefined} onClick={onClick}>
@@ -26,6 +39,8 @@ export function Sidebar() {
   const view = useStore((s) => s.view);
   const menu = useStore((s) => s.menu);
   const server = useStore((s) => s.server);
+  const blind = useStore((s) => s.blind);
+  const trouble = server === 'blind' && blind ? blindText(blind) : null;
   const user = useStore((s) => s.user);
   const signedIn = useStore((s) => s.signedIn);
   const watching = useStore((s) => s.drawings.filter((d) => d.alert?.status === 'active').length);
@@ -65,8 +80,8 @@ export function Sidebar() {
         <div className={`sidebar-status ${server}`} role="status">
           <span className="status-dot" />
           <div>
-            <strong>{SERVER_TEXT[server].long}</strong>
-            <small>{server === 'blind' ? 'Alerts will come late' : signedIn ? `${watching} ${watching === 1 ? 'line' : 'lines'} watched` : 'Sign in to turn them on'}</small>
+            <strong>{trouble?.long ?? SERVER_TEXT[server].long}</strong>
+            <small>{trouble ? trouble.small : signedIn ? `${watching} ${watching === 1 ? 'line' : 'lines'} watched` : 'Sign in to turn them on'}</small>
           </div>
           <span className="sidebar-status-wave" aria-hidden="true">
             <i />

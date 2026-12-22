@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { lineName, price, when } from '../format';
+import { lineName, price, sideOf, when } from '../format';
 import { hasEnded, levelNow } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
-import { COLORS, setState, useStore } from '../store';
+import { COLORS, getState, setState, useStore } from '../store';
 import type { Drawing } from '../types';
 import { deleteLine } from './confirm';
 import { Icon } from './icons';
@@ -15,6 +15,10 @@ function describe(line: Drawing, digits: number, saving: boolean): string {
   if (hasEnded(line)) return `Ended ${when(line.t2)}. Extend it right to use an alert`;
   if (alert?.status !== 'active') return `${now}, no alert`;
   if (saving) return `${now}, saving the alert`;
+  const { blind } = getState();
+  if (blind?.sides.includes(sideOf(line.symbol))) {
+    return blind.refused ? 'Alert can’t work: Binance refuses the alert server' : `${now}, waiting for prices`;
+  }
   const since = `${now}, watching since ${when(alert.armedAt)}`;
   return line.kind === 'trend' && !line.extend ? `${since} until ${when(line.t2)}` : since;
 }
@@ -24,6 +28,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(line.alert?.note ?? '');
   const armed = line.alert?.status === 'active';
+  useStore((s) => s.blind); // describe() mentions it
   const saving = useStore((s) => s.saving.includes(line.id));
 
   if (editing && !armed) {

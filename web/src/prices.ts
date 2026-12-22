@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { loadTickers, openStream } from './binance';
+import { onSide, plainName, sideOf, type Side } from './format';
 import { getState, subscribe } from './store';
 
 /** Last price and 24-hour change of the coins on screen. */
@@ -9,8 +10,6 @@ interface Quote {
 }
 
 let quotes: Record<string, Quote> = {};
-let watching = '';
-let stop: () => void = () => {};
 let paint = 0;
 const listeners = new Set<() => void>();
 
@@ -23,24 +22,53 @@ function publish(symbol: string, quote: Quote): void {
   });
 }
 
+/** Watches the coins of one market. Restarts only when that market's list changes. */
+function watcher(side: Side): (symbols: string[]) => void {
+  let watching = '';
+  let stop = () => {};
+  return (symbols) => {
+    if (symbols.join() === watching) return;
+    watching = symbols.join();
+    stop();
+    stop = () => {};
+    if (!symbols.length) return;
+    let heard = 0;
+    const ask = () =>
+      loadTickers(symbols, side)
+        .then((rows) => rows.forEach((r) => publish(r.symbol, r)))
+        .catch(() => {}); // the live stream fills them in
+    void ask();
+    // Some networks block live prices but allow normal requests. Then ask now and then.
+    const backup = setInterval(() => {
+      if (!document.hidden && Date.now() - heard > 15_000) void ask();
+    }, 15_000);
+    const close = openStream(
+      side,
+      symbols.map((s) => `${plainName(s).toLowerCase()}@miniTicker`),
+      {
+        onMessage: ({ e, s, c, o }) => {
+          if (e !== '24hrMiniTicker') return;
+          heard = Date.now();
+          publish(onSide(s, side), { last: +c, change: (+c / +o - 1) * 100 });
+        },
+      },
+    );
+    stop = () => {
+      clearInterval(backup);
+      close();
+    };
+  };
+}
+
+const watchSpot = watcher('spot');
+const watchFutures = watcher('futures');
+
 function sync(): void {
   const { symbol, watchlist, drawings } = getState();
   const armed = drawings.filter((d) => d.alert?.status === 'active').map((d) => d.symbol);
   const wanted = [...new Set([symbol, ...watchlist, ...armed])].sort();
-  if (wanted.join() === watching) return;
-  watching = wanted.join();
-  stop();
-  loadTickers(wanted)
-    .then((rows) => rows.forEach((r) => publish(r.symbol, r)))
-    .catch(() => {}); // the live stream fills them in
-  stop = openStream(
-    wanted.map((s) => `${s.toLowerCase()}@miniTicker`),
-    {
-      onMessage: ({ e, s, c, o }) => {
-        if (e === '24hrMiniTicker') publish(s, { last: +c, change: (+c / +o - 1) * 100 });
-      },
-    },
-  );
+  watchSpot(wanted.filter((s) => sideOf(s) === 'spot'));
+  watchFutures(wanted.filter((s) => sideOf(s) === 'futures'));
 }
 
 export function startPrices(): void {

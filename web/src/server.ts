@@ -6,7 +6,7 @@
  * the server answers. Closing the tab does not lose them.
  */
 import { API_URL } from './config';
-import { duration, lineName, pair, price } from './format';
+import { duration, lineName, coinName, price , type Side } from './format';
 import { load, save } from './saved';
 import { getState, setState, toast } from './store';
 import type { Drawing, HitEvent } from './types';
@@ -143,11 +143,12 @@ export function poll(): void {
   void (async () => {
     try {
       const sent = Date.now();
-      const status = await call<{ rev: string; ready: boolean; prices?: 'ok' | 'gap' | 'blind'; now: number }>('GET', '/api/poll');
+      const status = await call<{ rev: string; ready: boolean; prices?: 'ok' | 'gap' | 'blind'; blind?: Side[]; refused?: boolean; now: number }>('GET', '/api/poll');
       const trip = Date.now() - sent;
       if (trip < 3000) save('skew', (skew = Math.round(status.now + trip / 2 - Date.now())));
       setState({
         server: status.prices === 'blind' ? 'blind' : status.ready && status.prices !== 'gap' ? 'live' : 'checking',
+        blind: status.prices === 'blind' ? { sides: status.blind ?? ['spot'], refused: status.refused === true } : null,
       });
       if (status.rev !== knownRevision && !queue.length) await refresh();
       void flush();
@@ -265,7 +266,7 @@ export const reload = () => refresh();
 
 // -------------------------------------------------------- telling the person
 
-export const hitTitle = (e: HitEvent) => `${pair(e.symbol)[0]} hit your ${lineName(e.kind).toLowerCase()}`;
+export const hitTitle = (e: HitEvent) => `${coinName(e.symbol)} hit your ${lineName(e.kind).toLowerCase()}`;
 export const lateBy = (e: HitEvent): string | null =>
   e.foundAt - e.hitAt > 60_000 ? duration(e.foundAt - e.hitAt) : null;
 

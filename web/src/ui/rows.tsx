@@ -1,4 +1,4 @@
-import { lineName, pair, percent, price, when } from '../format';
+import { coinName, lineName, pair, percent, price, sideOf, when } from '../format';
 import { hasEnded, levelNow } from '../line';
 import { useQuote } from '../prices';
 import { hitTitle, lateBy, removeAlert, setAlert } from '../server';
@@ -29,7 +29,7 @@ export function CoinRow({ symbol }: { symbol: string }) {
       </button>
       <button
         className="row-remove"
-        aria-label={`Remove ${base} from the watchlist`}
+        aria-label={`Remove ${coinName(symbol)} from the watchlist`}
         title="Remove"
         onClick={() => removeCoin(symbol)}
       >
@@ -55,13 +55,14 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
   const armed = status === 'active';
   const ended = hasEnded(line) && !armed;
   const saving = useStore((s) => s.saving.includes(line.id));
+  const blind = useStore((s) => s.blind?.sides.includes(sideOf(line.symbol)) ?? false);
   return (
     <li className="row">
       <button className="row-open" onClick={() => openLine(line)}>
         <span className="line-swatch" style={{ background: line.color }} />
         <span className="row-copy">
           <strong>
-            {pair(line.symbol)[0]} {lineName(line.kind, line.extend).toLowerCase()}
+            {coinName(line.symbol)} {lineName(line.kind, line.extend).toLowerCase()}
           </strong>
           <small>
             <span className="mono">{price(target)}</span>
@@ -70,7 +71,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
           {!small && armed && <small>{saving ? 'Saving the alert' : `Since ${when(line.alert!.armedAt)}`}</small>}
           {line.alert?.note && <small>{line.alert.note}</small>}
         </span>
-        {!small && <span className={`pill ${armed && saving ? '' : look}`}>{armed && saving ? 'Saving' : label}</span>}
+        {!small && <span className={`pill ${armed && blind ? 'bad' : armed && saving ? '' : look}`}>{armed && saving ? 'Saving' : armed && blind ? 'No prices' : label}</span>}
       </button>
       <span className="row-actions">
         <button

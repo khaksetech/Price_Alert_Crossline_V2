@@ -1,32 +1,48 @@
 import { API_URL } from './config';
+import { onSide, plainName, sideOf, type Side } from './format';
 import type { Bar, IntervalName } from './types';
 
-const REST = import.meta.env.VITE_BINANCE_REST?.split(',') ?? [
-  'https://data-api.binance.vision',
-  'https://api.binance.com',
-];
-const STREAM = import.meta.env.VITE_BINANCE_STREAM?.split(',') ?? [
-  'wss://data-stream.binance.vision',
-  'wss://stream.binance.com:9443',
-];
+const env = import.meta.env;
 
-let preferred = 0;
+interface Source {
+  rest: string[];
+  path: string;
+  stream: string[];
+  /** Which address answered last. */
+  preferred: number;
+}
+
+const SOURCES: Record<Side, Source> = {
+  spot: {
+    rest: env.VITE_BINANCE_REST?.split(',') ?? ['https://data-api.binance.vision', 'https://api.binance.com'],
+    path: '/api/v3',
+    stream: env.VITE_BINANCE_STREAM?.split(',') ?? ['wss://data-stream.binance.vision', 'wss://stream.binance.com:9443'],
+    preferred: 0,
+  },
+  futures: {
+    rest: env.VITE_BINANCE_FUTURES_REST?.split(',') ?? ['https://fapi.binance.com'],
+    path: '/fapi/v1',
+    stream: (env.VITE_BINANCE_FUTURES_STREAM?.split(',') ?? ['wss://fstream.binance.com']).map((h: string) => `${h}/market`),
+    preferred: 0,
+  },
+};
 
 /** Straight from Binance, so the chart works even while the alert server sleeps. */
-async function get<T>(name: string, params: Record<string, string>): Promise<T> {
+async function get<T>(side: Side, name: string, params: Record<string, string> = {}): Promise<T> {
+  const source = SOURCES[side];
   const query = new URLSearchParams(params);
   const routes = [
-    ...REST.map((host) => `${host}/api/v3/${name}?${query}`),
-    `${API_URL}/api/market/${encodeURIComponent(name)}?${query}`,
+    ...source.rest.map((host) => `${host}${source.path}/${name}?${query}`),
+    `${API_URL}/api/market/${encodeURIComponent(name)}?${new URLSearchParams({ ...params, market: side })}`,
   ];
   let failure: unknown;
   for (let i = 0; i < routes.length; i++) {
-    const index = (preferred + i) % routes.length;
+    const index = (source.preferred + i) % routes.length;
     try {
       const res = await fetch(routes[index], { signal: AbortSignal.timeout(12_000) });
       if (!res.ok) throw new Error(`Price data answered ${res.status}`);
       const data = (await res.json()) as T;
-      preferred = index;
+      source.preferred = index;
       return data;
     } catch (error) {
       failure = error;
@@ -37,8 +53,8 @@ async function get<T>(name: string, params: Record<string, string>): Promise<T> 
 
 /** Candles exactly as the exchange has them. The newest ones, or the ones before a moment. */
 export async function loadRows(symbol: string, interval: IntervalName, before?: number, limit = before ? 1000 : 700): Promise<Bar[]> {
-  const rows = await get<[number, string, string, string, string, string][]>('klines', {
-    symbol,
+  const rows = await get<[number, string, string, string, string, string][]>(sideOf(symbol), 'klines', {
+    symbol: plainName(symbol),
     interval,
     limit: String(limit),
     ...(before && { endTime: String(before - 1) }),
@@ -53,13 +69,30 @@ export async function loadRows(symbol: string, interval: IntervalName, before?: 
   }));
 }
 
+interface CoinInfo {
+  symbols: { symbol: string; filters: { filterType: string; tickSize?: string }[] }[];
+}
+
+const stepOf = (coin: CoinInfo['symbols'][number] | undefined) =>
+  Number(coin?.filters.find((f) => f.filterType === 'PRICE_FILTER')?.tickSize) || 0.01;
+
+/** Futures gives the details of all coins in one big answer, so it is asked only once. */
+let futuresSteps: Promise<Map<string, number>> | null = null;
+
 /** Smallest price step of a coin, e.g. 0.01. */
 export async function loadTick(symbol: string): Promise<number> {
-  const info = await get<{ symbols: { filters: { filterType: string; tickSize?: string }[] }[] }>('exchangeInfo', {
-    symbol,
-  });
-  const filter = info.symbols[0]?.filters.find((f) => f.filterType === 'PRICE_FILTER');
-  return Number(filter?.tickSize) || 0.01;
+  if (sideOf(symbol) === 'spot') {
+    return stepOf((await get<CoinInfo>('spot', 'exchangeInfo', { symbol })).symbols[0]);
+  }
+  futuresSteps ??= get<CoinInfo>('futures', 'exchangeInfo').then(
+    (info) => new Map(info.symbols.map((coin) => [coin.symbol, stepOf(coin)])),
+  );
+  try {
+    return (await futuresSteps).get(plainName(symbol)) ?? 0.01;
+  } catch (error) {
+    futuresSteps = null; // ask again next time
+    throw error;
+  }
 }
 
 export interface Ticker {
@@ -69,18 +102,61 @@ export interface Ticker {
   volume: number;
 }
 
-export async function loadTickers(symbols?: string[]): Promise<Ticker[]> {
-  const rows = await get<
-    { symbol: string; lastPrice: string; openPrice: string; quoteVolume: string; count: number }[]
-  >('ticker/24hr', { type: 'MINI', ...(symbols && { symbols: JSON.stringify(symbols) }) });
-  return rows
-    .filter((r) => r.count > 0)
+interface TickerRow {
+  symbol: string;
+  lastPrice: string;
+  openPrice: string;
+  quoteVolume: string;
+  count: number;
+}
+
+const readTickers = (rows: TickerRow[], side: Side): Ticker[] =>
+  rows
+    .filter((r) => r.count > 0 && !(side === 'futures' && r.symbol.includes('_'))) // "_" means a contract with an end date
     .map((r) => ({
-      symbol: r.symbol,
+      symbol: onSide(r.symbol, side),
       last: +r.lastPrice,
       change: (+r.lastPrice / +r.openPrice - 1) * 100,
       volume: +r.quoteVolume,
     }));
+
+/** Prices of a few coins, all from the same market. */
+export async function loadTickers(symbols: string[], side: Side): Promise<Ticker[]> {
+  const names = symbols.map(plainName);
+  if (side === 'spot') {
+    return readTickers(await get('spot', 'ticker/24hr', { type: 'MINI', symbols: JSON.stringify(names) }), side);
+  }
+  const rows = await Promise.all(
+    names.map((symbol) => get<TickerRow>('futures', 'ticker/24hr', { symbol }).catch(() => null)),
+  );
+  return readTickers(rows.filter((row) => row !== null), side);
+}
+
+const coinLists: Partial<Record<Side, Promise<Ticker[]>>> = {};
+
+/** Every coin of a market. Loaded once and kept. */
+export function loadCoins(side: Side): Promise<Ticker[]> {
+  return (coinLists[side] ??= get<TickerRow[]>(side, 'ticker/24hr', side === 'spot' ? { type: 'MINI' } : {})
+    .then((rows) => readTickers(rows, side))
+    .catch((error) => {
+      delete coinLists[side];
+      throw error;
+    }));
+}
+
+/**
+ * The same coin on the other market, or null when it isn't there.
+ * Very cheap coins trade in packs on futures: PEPE is 1000PEPE there.
+ */
+export async function findTwin(symbol: string): Promise<string | null> {
+  const side: Side = sideOf(symbol) === 'spot' ? 'futures' : 'spot';
+  const name = plainName(symbol);
+  const names =
+    side === 'futures'
+      ? [name, `1000${name}`, `1000000${name}`, `1M${name}`]
+      : [name, name.replace(/^(1000000|1000|1M)(?=[A-Z])/, '')];
+  const known = new Set((await loadCoins(side)).map((t) => t.symbol));
+  return names.map((n) => onSide(n, side)).find((s) => known.has(s)) ?? null;
 }
 
 interface StreamHandlers {
@@ -89,16 +165,17 @@ interface StreamHandlers {
 }
 
 /** Live data that reconnects by itself. Returns a function that stops it. */
-export function openStream(streams: string[], { onOpen, onMessage }: StreamHandlers): () => void {
+export function openStream(side: Side, streams: string[], { onOpen, onMessage }: StreamHandlers): () => void {
   let socket: WebSocket;
   let stopped = false;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout>;
   let last = Date.now();
+  const hosts = SOURCES[side].stream;
 
   const connect = () => {
     last = Date.now();
-    const host = STREAM[failures % STREAM.length];
+    const host = hosts[failures % hosts.length];
     socket = new WebSocket(`${host}/stream?streams=${streams.map(encodeURIComponent).join('/')}`);
     socket.onopen = () => {
       if (!stopped) onOpen?.();

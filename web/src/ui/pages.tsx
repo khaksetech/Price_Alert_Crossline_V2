@@ -1,7 +1,7 @@
 import { setState, useStore } from '../store';
 import { clearHistory } from './confirm';
 import { Icon, type IconName } from './icons';
-import { SERVER_TEXT } from './Sidebar';
+import { blindText, SERVER_TEXT } from './Sidebar';
 import { go } from './nav';
 import { CoinRow, Empty, HitRow, LineRow, SignInFirst } from './rows';
 
@@ -23,6 +23,7 @@ function Metric({ label, value, hint, icon }: { label: string; value: number; hi
 }
 
 export function Home() {
+  const blind = useStore((s) => s.blind);
   const signedIn = useStore((s) => s.signedIn);
   const server = useStore((s) => s.server);
   const telegram = useStore((s) => s.user?.telegram);
@@ -37,7 +38,7 @@ export function Home() {
     : live
       ? ['Your alerts are being watched', 'If the server falls asleep, it checks every price it missed as soon as it wakes up.']
       : server === 'blind'
-        ? ['The server can’t read Binance prices', 'It keeps trying. When prices are back, it checks everything it missed.']
+        ? [blind ? blindText(blind).long : 'The server can’t read Binance prices', blind?.refused ? 'Binance does not give prices to servers in this location.' : 'It keeps trying. When prices are back, it checks everything it missed.']
         : ['The alert server is waking up', 'This takes about a minute. Then it checks every price it missed.'];
 
   return (
@@ -46,13 +47,13 @@ export function Home() {
         <div className="hero-copy">
           <span className={`state-pill ${live ? 'live' : ''}`}>
             <i />
-            {signedIn ? SERVER_TEXT[server].short : 'Off'}
+            {!signedIn ? 'Off' : server === 'blind' && blind ? blindText(blind).short : SERVER_TEXT[server].short}
           </span>
           <h2>{title}</h2>
           <p>{text}</p>
           <div className="hero-meta">
             <span>
-              Market <strong>Binance spot</strong>
+              Market <strong>Binance Spot and Futures</strong>
             </span>
             <span>
               Watching <strong>{watching === 1 ? '1 line' : `${watching} lines`}</strong>

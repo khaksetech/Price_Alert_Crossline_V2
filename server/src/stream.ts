@@ -9,21 +9,24 @@ interface Feed {
   forming: Candle | null;
 }
 
-interface KlineMessage {
+export interface StreamMessage {
   data?: {
     e?: string;
+    /** When the exchange sent it. */
+    E?: number;
     s: string;
-    k: { t: number; o: string; h: string; l: string; c: string; x: boolean };
+    k?: { t: number; o: string; h: string; l: string; c: string; x: boolean };
   };
 }
 
 /** Live one-second candles from Binance. Reconnects by itself. */
 export class Stream {
   private socket: WebSocket | null = null;
-  private wanted = new Set<string>();
+  protected wanted = new Set<string>();
   private subscribed = new Set<string>();
   private feeds = new Map<string, Feed>();
   private failures = 0;
+  private refused = false;
   private hostIndex = 0;
   private lastSign = 0;
   private messageId = 0;
@@ -75,25 +78,44 @@ export class Stream {
       this.socket.close();
       return;
     }
+    if (!this.subscribed.size) this.send('SUBSCRIBE', this.extras());
     const add = [...this.wanted].filter((s) => !this.subscribed.has(s));
     const drop = [...this.subscribed].filter((s) => !this.wanted.has(s));
-    this.send('SUBSCRIBE', add);
-    this.send('UNSUBSCRIBE', drop);
+    this.send('SUBSCRIBE', add.map((symbol) => this.channel(symbol)));
+    this.send('UNSUBSCRIBE', drop.map((symbol) => this.channel(symbol)));
     for (const symbol of add) this.subscribed.add(symbol);
     for (const symbol of drop) {
       this.subscribed.delete(symbol);
-      this.feeds.delete(symbol);
+      this.forget(symbol);
     }
   }
 
-  private send(method: string, symbols: string[]): void {
-    if (!symbols.length) return;
-    const params = symbols.map((s) => `${s.toLowerCase()}@kline_1s`);
+  protected address(host: string): string {
+    return `${host}/stream`;
+  }
+
+  protected channel(symbol: string): string {
+    return `${symbol.toLowerCase()}@kline_1s`;
+  }
+
+  /** Channels that are always on. */
+  protected extras(): string[] {
+    return [];
+  }
+
+  /** Drop what was received for one coin, or for all when the connection is gone. */
+  protected forget(symbol?: string): void {
+    if (symbol) this.feeds.delete(symbol);
+    else this.feeds.clear();
+  }
+
+  private send(method: string, params: string[]): void {
+    if (!params.length) return;
     this.socket?.send(JSON.stringify({ method, params, id: ++this.messageId }));
   }
 
   private connect(): void {
-    const socket = new WebSocket(`${this.hosts[this.hostIndex % this.hosts.length]}/stream`, {
+    const socket = new WebSocket(this.address(this.hosts[this.hostIndex % this.hosts.length]!), {
       handshakeTimeout: 10_000,
     });
     this.socket = socket;
@@ -103,16 +125,20 @@ export class Stream {
     socket.on('message', (raw) => {
       this.lastSign = Date.now();
       this.failures = 0;
-      this.receive(JSON.parse(raw.toString()) as KlineMessage);
+      this.refused = false;
+      this.receive(JSON.parse(raw.toString()) as StreamMessage);
     });
-    socket.on('error', () => {});
+    socket.on('error', (error) => {
+      if (/response: (403|451)/.test(error.message)) this.refused = true;
+    });
     socket.on('close', () => {
       this.socket = null;
       this.subscribed.clear();
-      this.feeds.clear(); // Forget everything: the hole must be filled from history.
+      this.forget(); // The hole must be filled from history.
       if (this.stopped || !this.wanted.size) return;
       this.hostIndex++;
-      const delay = Math.min(30_000, 1000 * 2 ** this.failures++);
+      // A refused location will not change in seconds, so don't keep knocking.
+      const delay = this.refused ? 5 * 60_000 : Math.min(30_000, 1000 * 2 ** this.failures++);
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
         this.sync();
@@ -120,13 +146,11 @@ export class Stream {
     });
   }
 
-  private receive(message: KlineMessage): void {
-    const data = message.data;
-    if (data?.e !== 'kline' || !this.wanted.has(data.s)) return;
+  protected receive({ data }: StreamMessage): void {
+    if (data?.e !== 'kline' || !data.k || !this.wanted.has(data.s)) return;
     const k = data.k;
     const candle: Candle = { open: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c };
-    let feed = this.feeds.get(data.s);
-    if (!feed) this.feeds.set(data.s, (feed = { recent: [], forming: null }));
+    const feed = this.feed(data.s);
 
     const done: Candle[] = [];
     if (feed.forming && feed.forming.open < candle.open) done.push(feed.forming);
@@ -136,9 +160,19 @@ export class Stream {
     } else {
       feed.forming = candle;
     }
-    if (!done.length) return;
-    feed.recent.push(...done);
-    if (feed.recent.length > KEEP) feed.recent.splice(0, feed.recent.length - KEEP);
-    this.onCandle(data.s);
+    if (done.length) this.deliver(data.s, done);
+  }
+
+  private feed(symbol: string): Feed {
+    let feed = this.feeds.get(symbol);
+    if (!feed) this.feeds.set(symbol, (feed = { recent: [], forming: null }));
+    return feed;
+  }
+
+  protected deliver(symbol: string, done: Candle[]): void {
+    const { recent } = this.feed(symbol);
+    recent.push(...done);
+    if (recent.length > KEEP) recent.splice(0, recent.length - KEEP);
+    this.onCandle(symbol);
   }
 }

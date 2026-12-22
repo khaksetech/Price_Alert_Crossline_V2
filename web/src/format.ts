@@ -1,6 +1,20 @@
 const QUOTES = ['FDUSD', 'USDT', 'USDC', 'TUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY', 'BRL', 'JPY'];
 
+/** Futures coins are written with ".P" at the end, so BTCUSDT and BTCUSDT.P are two different charts. */
+const MARK = '.P';
+export type Side = 'spot' | 'futures';
+export const sideOf = (symbol: string): Side => (symbol.endsWith(MARK) ? 'futures' : 'spot');
+export const plainName = (symbol: string) => (sideOf(symbol) === 'futures' ? symbol.slice(0, -MARK.length) : symbol);
+export const onSide = (name: string, side: Side) => (side === 'futures' ? name + MARK : name);
+
+/** For sentences: "BTC" or "BTC Futures". */
+export const coinName = (symbol: string) => pair(symbol)[0] + (sideOf(symbol) === 'futures' ? ' Futures' : '');
+
 export function pair(symbol: string): [base: string, quote: string] {
+  if (sideOf(symbol) === 'futures') {
+    const [base, quote] = pair(plainName(symbol));
+    return [base, `${quote} Futures`];
+  }
   const quote = QUOTES.find((q) => symbol.endsWith(q) && symbol.length > q.length);
   return quote ? [symbol.slice(0, -quote.length), quote] : [symbol, ''];
 }

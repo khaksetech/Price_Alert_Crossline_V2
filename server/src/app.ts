@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { checkPassword, hashPassword, Limiter, Tokens } from './auth.js';
 import { checkSources } from './check.js';
 import type { Db } from './db.js';
-import type { Engine } from './engine.js';
+import type { Engine, Side } from './engine.js';
 import type { Line } from './line.js';
 import { UnknownSymbol, type Market } from './market.js';
 import type { Telegram } from './telegram.js';
@@ -57,7 +57,7 @@ class Refusal extends Error {
 export interface AppOptions {
   db: Db;
   engine: Engine;
-  market: Market;
+  markets: Record<Side, Market>;
   telegram: Telegram;
   secret: string;
   origins: string[] | true;
@@ -65,7 +65,7 @@ export interface AppOptions {
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
-  const { db, engine, market, telegram } = options;
+  const { db, engine, markets, telegram } = options;
   const app = Fastify({ trustProxy: true, bodyLimit: 20_000 });
   const tokens = new Tokens(options.secret);
   const perVisitor = new Limiter(20, 15 * 60_000);
@@ -159,12 +159,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // ------------------------------------------------------------------- data
 
   /** Cheap: answered from memory, called every few seconds while the app is open. */
-  app.get('/api/poll', async (request) => ({
-    rev: `${boot}:${engine.revision(who(request))}`,
-    ready: engine.ready,
-    prices: engine.prices(who(request)),
-    now: Date.now(),
-  }));
+  app.get('/api/poll', async (request) => {
+    const userId = who(request);
+    const { state, blind, refused } = engine.prices(userId);
+    return {
+      rev: `${boot}:${engine.revision(userId)}`,
+      ready: engine.ready,
+      prices: state,
+      blind,
+      refused,
+      now: Date.now(),
+    };
+  });
 
   app.get('/api/everything', async (request) => {
     const userId = who(request);
@@ -360,8 +366,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const allowed: Record<string, string[]> = {
         klines: ['symbol', 'interval', 'limit', 'endTime', 'startTime'],
         exchangeInfo: ['symbol'],
-        'ticker/24hr': ['type', 'symbols'],
+        'ticker/24hr': ['type', 'symbols', 'symbol'],
       };
+      const market = request.query.market === 'futures' ? markets.futures : markets.spot;
       const name = decodeURIComponent(request.params.name);
       const keys = allowed[name];
       if (!keys) throw new Refusal(404, 'Not found');
@@ -371,7 +378,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (typeof value === 'string') query.set(key, value.slice(0, 1000));
       }
       reply.header('cache-control', 'public, max-age=2');
-      return market.get(`/api/v3/${name}?${query}`).catch((error: Error) => {
+      return market.get(`${market.path}/${name}?${query}`).catch((error: Error) => {
         reply.header('cache-control', 'no-store');
         if (error instanceof UnknownSymbol) throw new Refusal(404, error.message);
         throw new Refusal(503, 'Prices are not available right now');

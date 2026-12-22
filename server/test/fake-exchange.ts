@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 type PriceAt = (seconds: number) => number;
+const NAMES = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'TONUSDT', 'ADAUSDT'];
 const UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
 
 export class FakeExchange {
@@ -15,10 +16,17 @@ export class FakeExchange {
   samples = 3600;
   /** Coins that trade so little that no live candles are sent. */
   quiet = false;
+  /** Futures prices. The same as spot unless a test says otherwise. */
+  futuresPrice: PriceAt | null = null;
+  /** Binance turns futures requests away because of the server's location. */
+  futuresRefused = false;
+  /** Trades per second in the futures trade list. 0 means nobody trades. */
+  tradesPerSecond = 3;
   private readonly http: Server;
   private readonly wss: WebSocketServer;
   private readonly timer: NodeJS.Timeout;
   private readonly subs = new Map<WebSocket, Set<string>>();
+  private readonly futuresSockets = new WeakSet<WebSocket>();
 
   constructor(public price: PriceAt) {
     this.http = createServer((req, res) => {
@@ -31,6 +39,20 @@ export class FakeExchange {
         return void res.writeHead(429, { 'retry-after': '3' }).end('{"code":-1003,"msg":"Too much request weight used"}');
       }
       const q = url.searchParams;
+      const futures = url.pathname.startsWith('/fapi/');
+      const price = futures ? (this.futuresPrice ?? this.price) : this.price;
+      if (futures && this.futuresRefused) return void res.writeHead(451).end('{"code":0,"msg":"restricted location"}');
+      if (futures && q.get('interval') === '1s') return void res.writeHead(400).end('{"code":-1120}');
+      if (url.pathname === '/fapi/v1/aggTrades') {
+        const per = this.tradesPerSecond;
+        const end = Math.min(Date.now(), Number(q.get('endTime') ?? Infinity));
+        let id = q.has('fromId') ? Number(q.get('fromId')) : Math.ceil((Number(q.get('startTime')) / 1000) * per);
+        const rows = [];
+        for (; per && rows.length < 1000 && (id / per) * 1000 <= end; id++) {
+          rows.push({ a: id, p: String(price(Math.floor(id / per))), T: Math.floor((id / per) * 1000) });
+        }
+        return void res.end(JSON.stringify(rows));
+      }
       if (url.pathname.endsWith('/klines')) {
         const len = this.length(q.get('interval')!);
         const limit = Number(q.get('limit') ?? 500);
@@ -40,35 +62,46 @@ export class FakeExchange {
           ? Math.ceil(Number(q.get('startTime')) / 1000 / len) * len
           : (Math.floor(end / len) - limit + 1) * len;
         const rows = [];
-        for (let i = 0; i < limit && start <= end; i++, start += len) rows.push(this.row(start, len, now));
+        for (let i = 0; i < limit && start <= end; i++, start += len) rows.push(this.row(start, len, now, price));
         return void res.end(JSON.stringify(rows));
       }
       if (url.pathname.endsWith('/exchangeInfo')) {
         return void res.end(
-          JSON.stringify({ symbols: [{ filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01000000' }] }] }),
+          JSON.stringify({
+            symbols: NAMES.map((symbol) => ({
+              symbol,
+              filters: [{ filterType: 'PRICE_FILTER', tickSize: futures ? '0.10' : '0.01000000' }],
+            })),
+          }),
         );
       }
       if (url.pathname.endsWith('/ticker/24hr')) {
         const now = Math.floor(Date.now() / 1000);
-        const names = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'TONUSDT', 'ADAUSDT'];
+        const names = futures ? [...NAMES.filter((n) => n !== 'TONUSDT'), '1000PEPEUSDT', 'BTCUSDT_270326'] : [...NAMES, 'PEPEUSDT'];
+        const one = q.get('symbol');
+        const ticker = (symbol: string, i: number) => ({
+          symbol,
+          lastPrice: String(price(now)),
+          openPrice: String(price(now - 86400)),
+          quoteVolume: String(1e9 / (i + 1)),
+          count: 1000,
+        });
         return void res.end(
           JSON.stringify(
-            names.map((symbol, i) => ({
-              symbol,
-              lastPrice: String(this.price(now)),
-              openPrice: String(this.price(now - 86400)),
-              quoteVolume: String(1e9 / (i + 1)),
-              count: 1000,
-            })),
+            one ? ticker(one, 0) : names.map(ticker),
           ),
         );
       }
       res.writeHead(404).end('{}');
     });
-    this.wss = new WebSocketServer({ server: this.http });
+    this.wss = new WebSocketServer({
+      server: this.http,
+      verifyClient: ({ req }, done) => done(!(this.futuresRefused && req.url!.startsWith('/market/')), 451),
+    });
     this.wss.on('connection', (socket, req) => {
       const set = new Set<string>(new URL(req.url!, 'ws://x').searchParams.get('streams')?.split('/') ?? []);
       this.subs.set(socket, set);
+      if (req.url!.startsWith('/market/')) this.futuresSockets.add(socket);
       socket.on('close', () => this.subs.delete(socket));
       socket.on('message', (raw) => {
         const { method, params, id } = JSON.parse(String(raw));
@@ -83,41 +116,49 @@ export class FakeExchange {
     return Number(interval.slice(0, -1)) * UNITS[interval.slice(-1)]!;
   }
 
-  private ohlc(start: number, len: number, now: number): number[] {
+  private ohlc(start: number, len: number, now: number, price = this.price): number[] {
     const last = Math.min(start + len - 1, now);
     const step = Math.max(1, Math.floor(len / this.samples));
-    const o = this.price(start);
-    const c = this.price(last);
+    const o = price(start);
+    const c = price(last);
     let h = Math.max(o, c);
     let l = Math.min(o, c);
     for (let t = start; t <= last; t += step) {
-      const p = this.price(t);
+      const p = price(t);
       if (p > h) h = p;
       if (p < l) l = p;
     }
     return [o, h, l, c];
   }
 
-  private row(start: number, len: number, now: number): unknown[] {
+  private row(start: number, len: number, now: number, price: PriceAt): unknown[] {
     const volume = 10 + 8 * Math.abs(Math.sin(start * 12.9898));
-    return [start * 1000, ...this.ohlc(start, len, now).map(String), String(volume), (start + len) * 1000 - 1];
+    return [start * 1000, ...this.ohlc(start, len, now, price).map(String), String(volume), (start + len) * 1000 - 1];
   }
 
   private push(): void {
-    if (this.down || this.quiet) return;
+    if (this.down) return;
     const now = Math.floor(Date.now() / 1000);
     for (const [socket, streams] of this.subs) {
+      const futures = this.futuresSockets.has(socket);
+      const price = futures ? (this.futuresPrice ?? this.price) : this.price;
       for (const stream of streams) {
         const [name, kind] = stream.split('@') as [string, string];
         const s = name.toUpperCase();
+        const E = Date.now();
+        if (kind === 'markPrice') {
+          if (E % 1000 < 250) socket.send(JSON.stringify({ stream, data: { e: 'markPriceUpdate', E, s } }));
+          continue;
+        }
+        if (this.quiet) continue;
         if (kind.startsWith('kline_')) {
           const len = this.length(kind.slice(6));
           const start = Math.floor(now / len) * len;
-          const [o, h, l, c] = this.ohlc(start, len, now).map(String);
+          const [o, h, l, c] = this.ohlc(start, len, now, price).map(String);
           const k = { t: start * 1000, o, h, l, c, v: '12', x: false };
-          socket.send(JSON.stringify({ stream, data: { e: 'kline', s, k } }));
+          socket.send(JSON.stringify({ stream, data: { e: 'kline', E, s, k } }));
         } else {
-          const data = { e: '24hrMiniTicker', s, c: String(this.price(now)), o: String(this.price(now - 86400)) };
+          const data = { e: '24hrMiniTicker', s, c: String(price(now)), o: String(price(now - 86400)) };
           socket.send(JSON.stringify({ stream, data }));
         }
       }

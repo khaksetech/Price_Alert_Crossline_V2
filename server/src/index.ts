@@ -25,20 +25,26 @@ if (live && !env.WEB_URL) {
 }
 
 const db = await openDb(env.DATABASE_URL, './data');
-const market = new Market(
-  list(env.BINANCE_REST, ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api-gcp.binance.com']),
-);
+const markets = {
+  spot: new Market(
+    list(env.BINANCE_REST, ['https://data-api.binance.vision', 'https://api.binance.com', 'https://api-gcp.binance.com']),
+  ),
+  futures: new Market(list(env.BINANCE_FUTURES_REST, ['https://fapi.binance.com']), '/fapi/v1'),
+};
 const telegram = new Telegram(db, env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_API);
 const engine = new Engine(
   db,
-  market,
+  markets,
   telegram,
-  list(env.BINANCE_STREAM, ['wss://data-stream.binance.vision', 'wss://stream.binance.com:9443']),
+  {
+    spot: list(env.BINANCE_STREAM, ['wss://data-stream.binance.vision', 'wss://stream.binance.com:9443']),
+    futures: list(env.BINANCE_FUTURES_STREAM, ['wss://fstream.binance.com']),
+  },
 );
 const app = await buildApp({
   db,
   engine,
-  market,
+  markets,
   telegram,
   secret: env.APP_SECRET ?? 'only-for-your-own-computer',
   origins: live ? list(env.WEB_URL, []) : true,

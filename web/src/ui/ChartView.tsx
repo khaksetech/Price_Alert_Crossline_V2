@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock, untilClose } from '../bars';
 import { ChartController, type ChartColors, type Tool } from '../chart/controller';
-import { pair, percent, price } from '../format';
+import { coinName, pair, percent, price, sideOf } from '../format';
 import type { Line } from '../line';
 import { useQuote } from '../prices';
 import { saveDrawing, serverTime } from '../server';
@@ -10,7 +10,8 @@ import { INTERVALS, type Bar, type IntervalName } from '../types';
 import { deleteLine } from './confirm';
 import { Icon, type IconName } from './icons';
 import { LineBar } from './LineBar';
-import { needAccount, togglePanel } from './nav';
+import { needAccount, switchSide, togglePanel } from './nav';
+import { SideTabs } from './SideTabs';
 import { SidePanel } from './SidePanel';
 
 function readColors(): ChartColors {
@@ -147,9 +148,10 @@ export function ChartView() {
         <button className="pair-button" onClick={() => setState({ dialog: 'symbols' })} aria-label={`${symbol}. Change coin`}>
           <span className="coin-mark">{base.slice(0, 1)}</span>
           <strong>{base}</strong>
-          <span>{quoteCoin}</span>
+          <span>{quoteCoin.replace(' Futures', '')}</span>
           <Icon name="search" size={15} />
         </button>
+        <SideTabs side={sideOf(symbol)} onChange={switchSide} />
         <div className="chart-quote">
           <strong>{quote ? price(quote.last, bar.digits) : ''}</strong>
           {quote && <span className={quote.change < 0 ? 'down' : 'up'}>{percent(quote.change)}</span>}
@@ -222,7 +224,7 @@ export function ChartView() {
           {status === 'loading' && <div className="chart-overlay">Loading Binance candles</div>}
           {status === 'error' && (
             <div className="chart-overlay">
-              <p>Prices for {symbol} did not load. Check your connection, then try again.</p>
+              <p>Prices for {coinName(symbol)} did not load. Check your connection, then try again.</p>
               <button className="button" onClick={() => chart?.setSymbol(symbol, interval)}>
                 Try again
               </button>

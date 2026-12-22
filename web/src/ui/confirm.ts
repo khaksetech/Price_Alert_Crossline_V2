@@ -1,4 +1,4 @@
-import { lineName, pair, price } from '../format';
+import { coinName, lineName, price } from '../format';
 import { levelNow } from '../line';
 import { clearEvents, removeDrawing } from '../server';
 import { getState, setState } from '../store';
@@ -11,7 +11,7 @@ export function deleteLine(line: Drawing): void {
   setState({
     confirm: {
       title: 'Delete this line?',
-      text: `${pair(line.symbol)[0]} ${lineName(line.kind, line.extend).toLowerCase()} at ${price(levelNow(line))}. ${
+      text: `${coinName(line.symbol)} ${lineName(line.kind, line.extend).toLowerCase()} at ${price(levelNow(line))}. ${
         watched ? 'Its alert is on and will be deleted too.' : 'You cannot undo this.'
       }`,
       yes: 'Yes, delete',
@@ -23,7 +23,7 @@ export function deleteLine(line: Drawing): void {
 export function removeCoin(symbol: string): void {
   setState({
     confirm: {
-      title: `Remove ${pair(symbol)[0]}?`,
+      title: `Remove ${coinName(symbol)}?`,
       text: 'It leaves your watchlist. Your lines and alerts on this coin stay.',
       yes: 'Yes, remove',
       run: () => setState({ watchlist: getState().watchlist.filter((s) => s !== symbol) }),

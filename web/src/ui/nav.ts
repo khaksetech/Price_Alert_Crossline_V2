@@ -1,5 +1,7 @@
+import { findTwin } from '../binance';
+import { coinName, sideOf, type Side } from '../format';
 import { markSeen } from '../server';
-import { getState, setState, type View } from '../store';
+import { getState, setState, toast, type View } from '../store';
 import type { Drawing, HitEvent } from '../types';
 
 export function go(view: View): void {
@@ -35,4 +37,19 @@ export function needAccount(): boolean {
   if (getState().signedIn) return false;
   setState({ dialog: 'account' });
   return true;
+}
+
+/** The Spot and Futures tabs: the same coin on the other market. */
+export async function switchSide(side: Side): Promise<void> {
+  const { symbol } = getState();
+  if (sideOf(symbol) === side) return;
+  const place = side === 'futures' ? 'Binance Futures' : 'Binance Spot';
+  try {
+    const twin = await findTwin(symbol);
+    if (getState().symbol !== symbol) return; // another coin was chosen meanwhile
+    if (twin) setState({ symbol: twin, selected: null, tool: 'cursor' });
+    else toast({ tone: 'info', title: `${coinName(symbol).replace(' Futures', '')} is not on ${place}` });
+  } catch {
+    toast({ tone: 'error', title: `${place} did not answer`, detail: 'Check your connection, then try again.' });
+  }
 }

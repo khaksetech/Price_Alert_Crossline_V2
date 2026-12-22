@@ -99,6 +99,8 @@ before(async () => {
     PORT: String(PORT),
     BINANCE_REST: at.rest,
     BINANCE_STREAM: at.stream,
+    BINANCE_FUTURES_REST: at.rest,
+    BINANCE_FUTURES_STREAM: at.stream,
     TELEGRAM_BOT_TOKEN: 'x',
     TELEGRAM_API: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}`,
   };
@@ -229,6 +231,78 @@ test('Binance refuses price history after waking: live hits still arrive, missed
   }
   assert.equal((await until('missed hit', eventFor(missed), 40_000)).hitAt, asleep * 1000);
   assert.equal((await api('GET', '/api/poll')).prices, 'ok');
+});
+
+const FUT = { symbol: 'BTCUSDT.P' };
+
+test('futures: awake, asleep, and spot stays separate', async () => {
+  exchange.price = () => 100;
+  exchange.futuresPrice = () => 100;
+  messages.length = 0;
+  const live = await draw({ ...FUT, p1: 210, p2: 210 });
+  const spotTwin = await draw({ p1: 210, p2: 210 });
+  await wait(6000);
+  const spike = nowSecond() + 1;
+  exchange.futuresPrice = (s) => (s === spike ? 211 : 100);
+  const event = await until('live futures hit', eventFor(live));
+  assert.ok(Math.abs(event.hitAt - spike * 1000) <= 1000, `${event.hitAt - spike * 1000}`);
+  assert.ok(event.foundAt - event.hitAt < 7000, `took ${event.foundAt - event.hitAt} ms`);
+  assert.equal(await eventFor(spotTwin)(), undefined, 'spot did not touch the line');
+  await until('message', async () => messages.length === 1);
+  assert.match(messages[0]!.text, /BTCUSDT Futures hit your horizontal line/);
+
+  const missed = await draw({ ...FUT, p1: 220, p2: 220 });
+  const now = Date.now();
+  const sloped = await draw({ ...FUT, kind: 'trend', t1: now, p1: 90, t2: now + 100_000, p2: 80 });
+  await wait(1500);
+  await kill('SIGKILL');
+  exchange.tradesPerSecond = 700; // busy: a minute no longer fits in one page of trades
+  const up = nowSecond() + 1;
+  const dip = nowSecond() + 3;
+  exchange.futuresPrice = (s) => (s === up ? 221 : s === dip ? 70 : 100);
+  await wait(6500);
+  await wake();
+  assert.equal((await until('missed futures hit', eventFor(missed))).hitAt, up * 1000);
+  assert.equal((await until('missed futures trend hit', eventFor(sloped))).hitAt, dip * 1000);
+  assert.equal(await eventFor(spotTwin)(), undefined);
+  exchange.tradesPerSecond = 3;
+  await api('DELETE', `/api/drawings/${spotTwin}`);
+});
+
+test('futures: a sloped line reaches a price that stands still because nobody trades', async () => {
+  exchange.futuresPrice = () => 100;
+  await draw({ ...FUT, p1: 999, p2: 999 }).then(async (id) => {
+    await wait(5000); // live prices are flowing
+    exchange.quiet = true;
+    exchange.tradesPerSecond = 0;
+    const now = Date.now();
+    const line = await draw({ ...FUT, kind: 'trend', t1: now, p1: 90, t2: now + 10_000, p2: 100.5 });
+    const event = await until('hit on a quiet market', eventFor(line), 25_000);
+    assert.ok(Math.abs(event.hitAt - (now + 9_524)) <= 2000, `${event.hitAt - now}`);
+    await api('DELETE', `/api/drawings/${id}`);
+  });
+  exchange.quiet = false;
+  exchange.tradesPerSecond = 3;
+});
+
+test('futures refused at this location: the app is told, and spot alerts still work', async () => {
+  exchange.price = () => 100;
+  exchange.futuresRefused = true;
+  exchange.dropConnections();
+  const fut = await draw({ ...FUT, p1: 230, p2: 230 });
+  const spot = await draw({ p1: 230, p2: 230 });
+  const told = await until('warning', async () => {
+    const status = await api('GET', '/api/poll');
+    return status.prices === 'blind' && status;
+  }, 40_000);
+  assert.deepEqual([told.blind, told.refused], [['futures'], true]);
+  const spike = nowSecond() + 1;
+  exchange.price = (s) => (s === spike ? 231 : 100);
+  assert.equal((await until('spot hit', eventFor(spot))).hitAt, spike * 1000);
+  exchange.futuresRefused = false;
+  await api('DELETE', `/api/drawings/${fut}`);
+  assert.equal((await api('GET', '/api/poll')).prices, 'ok');
+  await wait(2500); // let the spike pass before the next test
 });
 
 test('moving a line moves its alert, and old prices do not count', async () => {

@@ -1,5 +1,6 @@
 import type { Db } from './db.js';
 import { activeSpan, type Line } from './line.js';
+import { FuturesHistory, FuturesStream, isFutures } from './futures.js';
 import { History, UnknownSymbol, type Market } from './market.js';
 import { firstHit, hitOf, touches, type Candle, type Hit } from './scan.js';
 import { Stream } from './stream.js';
@@ -28,6 +29,9 @@ type NewAlert = Pick<ActiveAlert, 'id' | 'userId' | 'symbol' | 'line' | 'version
 
 /** ok: up to date. gap: live prices are watched, a past period is not read yet. blind: no prices at all. */
 export type PriceState = 'ok' | 'gap' | 'blind';
+
+export type Side = 'spot' | 'futures';
+export const sideOf = (symbol: string): Side => (isFutures(symbol) ? 'futures' : 'spot');
 
 const SECOND = 1000;
 /** Leave the newest seconds to the live feed; the exchange may still be writing them. */
@@ -58,7 +62,7 @@ export class Engine {
   private readonly running = new Map<string, Promise<void>>();
   private readonly revisions = new Map<string, number>();
   private readonly timers: NodeJS.Timeout[] = [];
-  private readonly stream: Stream;
+  private readonly streams: Record<Side, Stream>;
   private outboxWaiting = true;
   private sending: Promise<void> | null = null;
   private sendAgain = false;
@@ -69,12 +73,16 @@ export class Engine {
 
   constructor(
     private readonly db: Db,
-    private readonly market: Market,
+    private readonly markets: Record<Side, Market>,
     private readonly telegram: Telegram,
-    streamHosts: string[],
+    streamHosts: Record<Side, string[]>,
   ) {
     this.awake = new Promise((resolve) => (this.markAwake = resolve));
-    this.stream = new Stream(streamHosts, (symbol) => this.onCandle(symbol));
+    const onCandle = (symbol: string) => this.onCandle(symbol);
+    this.streams = {
+      spot: new Stream(streamHosts.spot, onCandle),
+      futures: new FuturesStream(streamHosts.futures, onCandle),
+    };
   }
 
   async start(): Promise<void> {
@@ -113,7 +121,8 @@ export class Engine {
 
   async stop(): Promise<void> {
     this.timers.forEach(clearInterval);
-    this.stream.stop();
+    this.streams.spot.stop();
+    this.streams.futures.stop();
     await Promise.allSettled(this.running.values());
     await this.sending;
     await this.save();
@@ -132,19 +141,27 @@ export class Engine {
     const group = this.bySymbol.get(alert.symbol);
     group?.delete(alert);
     if (!group?.size) this.bySymbol.delete(alert.symbol);
-    this.stream.setSymbols(this.bySymbol.keys());
+    this.follow(alert.symbol);
   }
 
   /** Can this person's lines be checked right now? */
-  prices(userId: string): PriceState {
-    const limit = Date.now() - STALE;
-    let state: PriceState = 'ok';
+  prices(userId: string): { state: PriceState; blind: Side[]; refused: boolean } {
+    const now = Date.now();
+    const blind = new Set<Side>();
+    let gap = false;
     for (const alert of this.alerts.values()) {
       if (alert.userId !== userId) continue;
-      if (Math.max(alert.checkedUntil, alert.liveUntil) < limit) return 'blind';
-      if (alert.checkedUntil < limit || alert.retryAt > Date.now()) state = 'gap';
+      const side = sideOf(alert.symbol);
+      // Refused because of the server's location: no need to wait a minute to be sure.
+      const limit = now - (this.markets[side].refused ? 15 * SECOND : STALE);
+      if (Math.max(alert.checkedUntil, alert.liveUntil) < limit) blind.add(side);
+      else if (alert.checkedUntil < now - STALE || alert.retryAt > now) gap = true;
     }
-    return state;
+    return {
+      state: blind.size ? 'blind' : gap ? 'gap' : 'ok',
+      blind: [...blind],
+      refused: [...blind].some((side) => this.markets[side].refused),
+    };
   }
 
   get activeCount(): number {
@@ -168,6 +185,12 @@ export class Engine {
     await Promise.all([worker(), worker(), worker()]);
   }
 
+  /** Tell the live feed of this coin's market which coins are needed now. */
+  private follow(symbol: string): void {
+    const side = sideOf(symbol);
+    this.streams[side].setSymbols([...this.bySymbol.keys()].filter((s) => sideOf(s) === side));
+  }
+
   private add(alert: NewAlert): void {
     this.disarm(alert.id);
     const full: ActiveAlert = { ...alert, liveUntil: 0, liveHit: null, busy: false, retryAt: 0 };
@@ -175,13 +198,13 @@ export class Engine {
     let group = this.bySymbol.get(full.symbol);
     if (!group) this.bySymbol.set(full.symbol, (group = new Set()));
     group.add(full);
-    this.stream.setSymbols(this.bySymbol.keys());
+    this.follow(full.symbol);
   }
 
   // ---------------------------------------------------------------- live feed
 
   private onCandle(symbol: string): void {
-    const recent = this.stream.recent(symbol);
+    const recent = this.streams[sideOf(symbol)].recent(symbol);
     const coveredFrom = recent[0]?.open ?? Infinity;
     let gap = false;
     for (const alert of [...(this.bySymbol.get(symbol) ?? [])]) {
@@ -256,7 +279,9 @@ export class Engine {
       );
       if (!behind.length) return;
       // One shared history per round. It ends at `to`, so its newest block can't go stale.
-      const history = new History(this.market, symbol);
+      const history = isFutures(symbol)
+        ? new FuturesHistory(this.markets.futures, symbol)
+        : new History(this.markets.spot, symbol);
       for (const alert of behind) {
         if (this.alerts.get(alert.id) === alert) await this.checkHistory(alert, to, history);
       }
@@ -276,7 +301,7 @@ export class Engine {
       }
     } catch (error) {
       // Nothing is lost: checkedUntil has not moved, so this period is tried again.
-      alert.retryAt = Date.now() + (error instanceof UnknownSymbol ? 3600 : 10) * SECOND;
+      alert.retryAt = Date.now() + (error instanceof UnknownSymbol ? 3600 : this.markets[sideOf(alert.symbol)].refused ? 300 : 10) * SECOND;
       console.warn(`Could not check ${alert.symbol} yet:`, (error as Error).message);
     } finally {
       alert.busy = false;

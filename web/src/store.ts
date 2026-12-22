@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Tool } from './chart/controller';
+import type { Side } from './format';
 import { load, save } from './saved';
 import type { Drawing, HitEvent, IntervalName } from './types';
 
@@ -45,6 +46,8 @@ export interface State {
    * blind: it runs, but Binance gives it no prices.
    */
   server: 'idle' | 'waking' | 'checking' | 'blind' | 'live';
+  /** Markets the server can't read now. `refused` means Binance turns away the server's location. */
+  blind: { sides: Side[]; refused: boolean } | null;
   unsaved: number;
   /** Lines with a change that the server has not confirmed yet. */
   saving: string[];
@@ -84,6 +87,7 @@ let state: State = {
   user: load<State['user']>('user', null),
   signedIn: load<string | null>('token', null) !== null,
   server: load<string | null>('token', null) ? 'waking' : 'idle',
+  blind: null,
   unsaved: 0,
   saving: [],
   dialog: null,

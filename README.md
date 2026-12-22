@@ -91,7 +91,8 @@ This starts the real server, kills it, moves the price through a line, starts it
 
 - The small status at the bottom of the menu tells the truth: "Alerts are live" means your lines are really being checked. "Can't read Binance prices" means alerts will come late.
 - An empty bell on a line means the alert is still being saved. A gold bell means it is on.
-- Prices are Binance spot prices. Futures prices are slightly different.
+- The Spot and Futures tabs show the same coin on Binance Spot and on Binance USDT perpetual Futures. Prices differ a little, so each market keeps its own lines and alerts.
+- Futures alerts need a server location that Binance Futures accepts. Open `https://YOUR-RENDER-ADDRESS/check` to see if yours is accepted. If not, the app says "Futures alerts don't work". Spot alerts are not affected.
 - An alert fires once. Choose "Set alert again" to use the line again.
 - "Clear history" in Alert Logs deletes past hits from the database. Lines and active alerts stay.
 - Moving a line moves its alert too. Only prices after the move count.
@@ -107,6 +108,7 @@ This starts the real server, kills it, moves the price through a line, starts it
 | --- | --- |
 | `server/src/scan.ts` | Finds the first hit in past prices |
 | `server/src/engine.ts` | Watches live prices and fills the gaps |
+| `server/src/futures.ts` | Futures prices, live and past |
 | `server/src/app.ts` | Accounts, lines and alerts |
 | `server/src/telegram.ts` | Telegram messages |
 | `web/src/chart/` | The chart and drawing tools |

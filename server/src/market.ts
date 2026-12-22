@@ -11,10 +11,17 @@ export class Market {
   /** Hosts that told us to wait, and until when. */
   private readonly blocked = new Map<string, number>();
 
-  constructor(private readonly hosts: string[]) {}
+  /** True when every host turned us away because of where this server is. */
+  refused = false;
+
+  constructor(
+    private readonly hosts: string[],
+    readonly path = '/api/v3',
+  ) {}
 
   async get(path: string): Promise<unknown> {
     let lastError: unknown;
+    let refusals = 0;
     for (let attempt = 0; attempt < this.hosts.length * 2; attempt++) {
       const index = (this.preferred + attempt) % this.hosts.length;
       const host = this.hosts[index]!;
@@ -28,6 +35,7 @@ export class Market {
         if (res.ok) {
           const data = await res.json();
           this.preferred = index;
+          this.refused = false;
           return data;
         }
         if (res.status === 429 || res.status === 418) {
@@ -38,6 +46,7 @@ export class Market {
         }
         const text = await res.text();
         if (res.status === 400 && text.includes('-1121')) throw new UnknownSymbol('Unknown coin pair');
+        if (res.status === 451 || res.status === 403) refusals++;
         lastError = new Error(`Binance answered ${res.status}`);
       } catch (error) {
         if (error instanceof UnknownSymbol) throw error;
@@ -45,6 +54,7 @@ export class Market {
       }
       await wait(250 * (attempt + 1));
     }
+    if (refusals >= this.hosts.length) this.refused = true;
     throw lastError;
   }
 
@@ -56,7 +66,7 @@ export class Market {
       endTime: String(start + limit * LENGTH[interval] - 1),
       limit: String(limit),
     });
-    const rows = (await this.get(`/api/v3/klines?${query}`)) as [number, ...string[]][];
+    const rows = (await this.get(`${this.path}/klines?${query}`)) as [number, ...string[]][];
     return rows.map((r) => ({
       open: r[0],
       o: Number(r[1]),
@@ -75,8 +85,8 @@ export class History implements CandleSource {
   private readonly pages = new Map<string, Promise<Candle[]>>();
 
   constructor(
-    private readonly market: Market,
-    private readonly symbol: string,
+    protected readonly market: Market,
+    protected readonly symbol: string,
   ) {}
 
   async candles(interval: Interval, start: number, end: number): Promise<Candle[]> {

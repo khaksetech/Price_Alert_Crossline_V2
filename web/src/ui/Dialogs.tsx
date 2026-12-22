@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { loadTickers, type Ticker } from '../binance';
-import { pair, percent, price } from '../format';
+import { loadCoins, type Ticker } from '../binance';
+import { pair, percent, price, sideOf, type Side } from '../format';
 import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegramStop } from '../server';
 import { getState, setState, useStore, type Confirm } from '../store';
 import { removeCoin } from './confirm';
 import { BrandMark, Icon } from './icons';
 import { openCoin } from './nav';
+import { SideTabs } from './SideTabs';
 
 const close = () => setState({ dialog: null });
 
@@ -126,29 +127,34 @@ function Account() {
   );
 }
 
-let allCoins: Promise<Ticker[]> | null = null;
-
 function Symbols() {
   const [coins, setCoins] = useState<Ticker[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
   const watchlist = useStore((s) => s.watchlist);
 
+  const [side, setSide] = useState<Side>(() => sideOf(getState().symbol));
+
   useEffect(() => {
-    allCoins ??= loadTickers();
-    allCoins.then(setCoins, () => {
-      allCoins = null;
-      setFailed(true);
-    });
-  }, []);
+    let current = true;
+    setCoins(null);
+    setFailed(false);
+    loadCoins(side).then(
+      (list) => current && setCoins(list),
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [side]);
 
   const wanted = search.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
   const rank = (t: Ticker) => {
     const [base, quote] = pair(t.symbol);
-    return (base === wanted ? 0 : base.startsWith(wanted) ? 1 : 2) * 10 + (quote === 'USDT' ? 0 : quote === 'USDC' ? 1 : 2);
+    return (base === wanted ? 0 : base.startsWith(wanted) ? 1 : 2) * 10 + (quote.startsWith('USDT') ? 0 : quote.startsWith('USDC') ? 1 : 2);
   };
   const found = (coins ?? [])
-    .filter((t) => t.symbol.includes(wanted) && (wanted || pair(t.symbol)[1] === 'USDT'))
+    .filter((t) => t.symbol.includes(wanted) && (wanted || pair(t.symbol)[1].startsWith('USDT')))
     .sort((a, b) => rank(a) - rank(b) || b.volume - a.volume)
     .slice(0, 60);
 
@@ -157,6 +163,7 @@ function Symbols() {
 
   return (
     <Dialog title="Choose a coin">
+      <SideTabs side={side} onChange={setSide} />
       <form
         className="search"
         onSubmit={(e) => {

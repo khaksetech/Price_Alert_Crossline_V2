@@ -11,6 +11,7 @@ import {
 } from 'lightweight-charts';
 import { BarBuilder, clock, sourceOf, untilClose } from '../bars';
 import { loadRows, loadTick, openStream } from '../binance';
+import { plainName, sideOf } from '../format';
 import type { Line } from '../line';
 import { serverTime } from '../server';
 import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
@@ -45,6 +46,15 @@ export interface ChartEvents {
   /** Open time of the newest bar, 0 when nothing is loaded. */
   onLatest(time: number): void;
   onState(state: 'loading' | 'ready' | 'error'): void;
+}
+
+/** How many digits a price step has: 0.10 has one, 0.0005 has four. */
+function decimals(tick: number): number {
+  for (let d = 0; d < 12; d++) {
+    const whole = tick * 10 ** d;
+    if (Math.abs(whole - Math.round(whole)) < 1e-6) return d;
+  }
+  return 12;
 }
 
 type Grip = { id: string; start: Line; part: 'first' | 'second' | 'all'; x: number; y: number; moved: boolean };
@@ -182,7 +192,7 @@ export class ChartController {
       const [bars, tick] = await Promise.all([this.newest(symbol, interval, builder), loadTick(symbol)]);
       if (load !== this.load) return;
       this.tick = tick;
-      this.digits = Math.max(0, Math.round(-Math.log10(tick)));
+      this.digits = decimals(tick);
       this.candles.applyOptions({ priceFormat: { type: 'price', precision: this.digits, minMove: tick } });
       this.replaceBars(bars);
       this.chart.priceScale('right').applyOptions({ autoScale: true });
@@ -198,7 +208,9 @@ export class ChartController {
     }
 
     let first = true;
-    this.stopStream = openStream([`${symbol.toLowerCase()}@kline_${sourceOf(interval)}`], {
+    let heard = Date.now();
+    const take = (row: Bar) => this.addBar(builder.add(row));
+    const close = openStream(sideOf(symbol), [`${plainName(symbol).toLowerCase()}@kline_${sourceOf(interval)}`], {
       onOpen: async () => {
         if (first) return void (first = false);
         // Reconnected: fill in whatever was missed.
@@ -208,9 +220,20 @@ export class ChartController {
       },
       onMessage: ({ e, k }) => {
         if (load !== this.load || e !== 'kline') return;
-        this.addBar(builder.add({ time: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }));
+        heard = Date.now();
+        take({ time: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v });
       },
     });
+    // No live prices for a while: a quiet coin, or a network that blocks them. Ask for the newest bars.
+    const backup = setInterval(async () => {
+      if (document.hidden || Date.now() - heard < 12_000) return;
+      const rows = await loadRows(symbol, sourceOf(interval), undefined, 3).catch(() => []);
+      if (load === this.load) rows.forEach(take);
+    }, 10_000);
+    this.stopStream = () => {
+      clearInterval(backup);
+      close();
+    };
   }
 
   private async newest(symbol: string, interval: IntervalName, builder: BarBuilder): Promise<Bar[]> {

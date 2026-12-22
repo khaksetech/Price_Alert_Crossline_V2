@@ -35,7 +35,7 @@ export function alertMessage(e: HitEvent): string {
     second: '2-digit',
   });
   const lines = [
-    `🔔 ${e.symbol} hit your ${e.kind === 'trend' ? 'trend line' : 'horizontal line'}`,
+    `🔔 ${e.symbol.replace(/\.P$/, ' Futures')} hit your ${e.kind === 'trend' ? 'trend line' : 'horizontal line'}`,
     `Price: ${formatPrice(e.line_price)}`,
     `Time: ${when}`,
   ];

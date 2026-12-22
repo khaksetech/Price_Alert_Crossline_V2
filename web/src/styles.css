@@ -264,6 +264,10 @@ small.down {
   background: color-mix(in srgb, var(--accent-fill) 13%, transparent);
   color: var(--accent);
 }
+.pill.bad {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+  color: var(--bad-text);
+}
 .pill.warn {
   background: color-mix(in srgb, var(--live) 12%, transparent);
   color: var(--live-text);
@@ -845,6 +849,13 @@ input:focus {
   color: var(--text);
   font-size: 17px;
 }
+.chart-header .side-tabs {
+  margin-right: auto;
+}
+.side-tabs button {
+  min-height: 32px;
+  padding: 0 14px;
+}
 .chart-quote {
   display: flex;
   align-items: baseline;
@@ -1308,13 +1319,29 @@ dialog.confirm {
     gap: 8px;
   }
   .chart-header {
+    flex-wrap: wrap;
+    gap: 6px 10px;
     padding: 6px 12px 6px 6px;
+  }
+  .chart-header .side-tabs {
+    order: 1;
+    width: calc(100% + 6px);
+    margin: 0;
+  }
+  .side-tabs button {
+    flex: 1;
+  }
+  .chart-quote {
+    flex: 1;
+    gap: 0 8px;
+    min-width: 0;
   }
   .chart-quote strong {
     font-size: 17px;
   }
   .chart-quote small {
     width: 100%;
+    min-width: 0;
     font-size: 11px;
   }
   .chart-toolbar {
