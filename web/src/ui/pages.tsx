@@ -1,0 +1,197 @@
+import { setState, useStore } from '../store';
+import { Icon, type IconName } from './icons';
+import { go } from './nav';
+import { CoinRow, Empty, HitRow, LineRow, SignInFirst } from './rows';
+
+function Metric({ label, value, hint, icon }: { label: string; value: number; hint: string; icon: IconName }) {
+  return (
+    <article className="metric-card">
+      <div className="metric-head">
+        <span>{label}</span>
+        <span className="metric-icon">
+          <Icon name={icon} size={14} />
+        </span>
+      </div>
+      <div className="metric-value">
+        <strong>{value}</strong>
+        <small>{hint}</small>
+      </div>
+    </article>
+  );
+}
+
+export function Home() {
+  const signedIn = useStore((s) => s.signedIn);
+  const server = useStore((s) => s.server);
+  const telegram = useStore((s) => s.user?.telegram);
+  const drawings = useStore((s) => s.drawings);
+  const events = useStore((s) => s.events);
+  const coins = useStore((s) => s.watchlist.length);
+  const watching = drawings.filter((d) => d.alert?.status === 'active').length;
+  const live = signedIn && server === 'live';
+
+  const [title, text] = !signedIn
+    ? ['Draw a line, get an alert', 'Sign in, draw a trend line or a horizontal line on the chart, and turn on its alert.']
+    : live
+      ? ['Your alerts are being watched', 'If the server falls asleep, it checks every price it missed as soon as it wakes up.']
+      : ['The alert server is waking up', 'This takes about a minute. Then it checks every price it missed.'];
+
+  return (
+    <div className="page-stack">
+      <section className="hero-card">
+        <div className="hero-copy">
+          <span className={`state-pill ${live ? 'live' : ''}`}>
+            <i />
+            {live ? 'Live' : signedIn ? 'Waking up' : 'Off'}
+          </span>
+          <h2>{title}</h2>
+          <p>{text}</p>
+          <div className="hero-meta">
+            <span>
+              Market <strong>Binance spot</strong>
+            </span>
+            <span>
+              Watching <strong>{watching === 1 ? '1 line' : `${watching} lines`}</strong>
+            </span>
+            {telegram?.available && (
+              <span>
+                Telegram <strong>{telegram.connected ? 'On' : 'Off'}</strong>
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="hero-actions">
+          <button className="button" onClick={() => (signedIn ? go('chart') : setState({ dialog: 'account' }))}>
+            {signedIn ? 'Open chart' : 'Sign in'}
+          </button>
+          {telegram?.available && !telegram.connected && (
+            <button className="button secondary" onClick={() => setState({ dialog: 'telegram' })}>
+              Send to Telegram
+            </button>
+          )}
+        </div>
+      </section>
+      <section className="metric-grid" aria-label="Totals">
+        <Metric label="Coins" value={coins} hint="In your watchlist" icon="coins" />
+        <Metric label="Chart lines" value={drawings.length} hint="Drawn" icon="lines" />
+        <Metric label="Line alerts" value={watching} hint="Watching now" icon="bell" />
+        <Metric label="Hits" value={events.length} hint="Recent" icon="logs" />
+      </section>
+      <section className="content-card">
+        <div className="section-heading">
+          <h2>Recent hits</h2>
+        </div>
+        {events.length ? (
+          <ul className="row-list">
+            {events.slice(0, 8).map((e) => (
+              <HitRow key={e.id} event={e} />
+            ))}
+          </ul>
+        ) : (
+          <Empty title="All quiet for now" text="When price hits one of your lines, it appears here." />
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function Watchlist() {
+  const watchlist = useStore((s) => s.watchlist);
+  const add = () => setState({ dialog: 'symbols' });
+  return (
+    <section className="content-card">
+      <div className="section-heading">
+        <div>
+          <h2>
+            Coins <span className="count">{watchlist.length}</span>
+          </h2>
+          <p>Choose a coin to open its chart.</p>
+        </div>
+        <button className="button" onClick={add}>
+          Add coin
+        </button>
+      </div>
+      {watchlist.length ? (
+        <ul className="row-list columns">
+          {watchlist.map((s) => (
+            <CoinRow key={s} symbol={s} />
+          ))}
+        </ul>
+      ) : (
+        <Empty title="No coins yet" text="Add the coins you follow to see their live prices." />
+      )}
+    </section>
+  );
+}
+
+export function Lines() {
+  const drawings = useStore((s) => s.drawings);
+  const signedIn = useStore((s) => s.signedIn);
+  const active = drawings.filter((d) => d.alert?.status === 'active');
+  const rest = drawings.filter((d) => d.alert?.status !== 'active').reverse();
+  if (!signedIn) return <SignInFirst />;
+  return (
+    <div className="page-stack">
+      <section className="content-card">
+        <div className="section-heading">
+          <div>
+            <h2>
+              Watching now <span className="count">{active.length}</span>
+            </h2>
+            <p>Each alert fires once. Press the bell to use the line again.</p>
+          </div>
+        </div>
+        {active.length ? (
+          <ul className="row-list">
+            {active.map((d) => (
+              <LineRow key={d.id} line={d} />
+            ))}
+          </ul>
+        ) : (
+          <Empty title="No line is watched" text="Draw a line on the chart, then set its alert." action="Open chart" onAction={() => go('chart')} />
+        )}
+      </section>
+      {rest.length > 0 && (
+        <section className="content-card">
+          <div className="section-heading">
+            <h2>
+              Other lines <span className="count">{rest.length}</span>
+            </h2>
+          </div>
+          <ul className="row-list">
+            {rest.map((d) => (
+              <LineRow key={d.id} line={d} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function Logs() {
+  const events = useStore((s) => s.events);
+  const signedIn = useStore((s) => s.signedIn);
+  if (!signedIn) return <SignInFirst />;
+  return (
+    <section className="content-card">
+      <div className="section-heading">
+        <div>
+          <h2>
+            Hits <span className="count">{events.length}</span>
+          </h2>
+          <p>Choose one to see the moment on the chart.</p>
+        </div>
+      </div>
+      {events.length ? (
+        <ul className="row-list">
+          {events.map((e) => (
+            <HitRow key={e.id} event={e} />
+          ))}
+        </ul>
+      ) : (
+        <Empty title="All quiet for now" text="When price hits one of your lines, it appears here." />
+      )}
+    </section>
+  );
+}

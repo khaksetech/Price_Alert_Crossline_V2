@@ -1,0 +1,87 @@
+import { useState } from 'react';
+import { lineName, price, when } from '../format';
+import { priceAt } from '../line';
+import { removeAlert, removeDrawing, saveDrawing, setAlert } from '../server';
+import { COLORS, setState } from '../store';
+import type { Drawing } from '../types';
+import { Icon } from './icons';
+
+function describe(line: Drawing, digits: number): string {
+  const alert = line.alert;
+  const level = price(priceAt(line, Date.now()), digits);
+  const now = line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
+  if (alert?.status === 'triggered' && alert.hitAt) return `Hit ${when(alert.hitAt)}`;
+  if (alert?.status === 'expired') return 'The line ended before price reached it';
+  if (alert?.status !== 'active') return `${now}, no alert`;
+  return line.kind === 'trend' && !line.extend ? `${now}, watching until ${when(line.t2)}` : `${now}, watching`;
+}
+
+/** Replaces the help text under the chart when a line is selected. */
+export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState(line.alert?.note ?? '');
+  const armed = line.alert?.status === 'active';
+
+  if (editing && !armed) {
+    return (
+      <form
+        className="inspector"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setAlert(line.id, note.trim());
+          setEditing(false);
+        }}
+      >
+        <input value={note} maxLength={200} autoFocus onChange={(e) => setNote(e.target.value)} placeholder="Note (optional), like: take profit" aria-label="Note (optional)" />
+        <button className="button" type="submit">
+          Set alert
+        </button>
+        <button className="button secondary" type="button" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <section className="inspector" aria-label="Selected line">
+      <span className="line-swatch" style={{ background: line.color }} />
+      <div className="inspector-copy">
+        <strong>{lineName(line.kind)}</strong>
+        <small>{describe(line, digits)}</small>
+      </div>
+      <span className="swatches">
+        {COLORS.map((color) => (
+          <button
+            key={color}
+            aria-label={`Line color ${color}`}
+            aria-pressed={line.color === color}
+            onClick={() => {
+              saveDrawing({ ...line, color });
+              setState({ color });
+            }}
+          >
+            <i style={{ background: color }} />
+          </button>
+        ))}
+      </span>
+      {line.kind === 'trend' && (
+        <button className="icon-button" title="Extend right" aria-label="Extend right" aria-pressed={line.extend} onClick={() => saveDrawing({ ...line, extend: !line.extend })}>
+          <Icon name="extend" />
+        </button>
+      )}
+      <button className="icon-button danger" title="Delete line" aria-label="Delete line" onClick={() => removeDrawing(line.id)}>
+        <Icon name="trash" />
+      </button>
+      {armed ? (
+        <button className="button secondary" onClick={() => removeAlert(line.id)}>
+          Turn off alert
+        </button>
+      ) : (
+        <button className="button" onClick={() => setEditing(true)}>
+          <Icon name="bell" size={15} /> {line.alert ? 'Set alert again' : 'Set alert'}
+        </button>
+      )}
+    </section>
+  );
+}

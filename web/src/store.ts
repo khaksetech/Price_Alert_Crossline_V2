@@ -1,0 +1,106 @@
+import { useSyncExternalStore } from 'react';
+import type { Tool } from './chart/controller';
+import { load, save } from './saved';
+import type { Drawing, HitEvent, IntervalName } from './types';
+
+export interface Toast {
+  id: number;
+  tone: 'alert' | 'error' | 'info';
+  title: string;
+  detail?: string;
+  event?: HitEvent;
+}
+
+export type View = 'home' | 'chart' | 'watchlist' | 'lines' | 'logs';
+
+export interface State {
+  view: View;
+  /** The left menu on phones and small screens. */
+  menu: boolean;
+  symbol: string;
+  interval: IntervalName;
+  tool: Tool;
+  magnet: boolean;
+  theme: 'dark' | 'light';
+  color: string;
+  panel: 'watchlist' | 'alerts' | null;
+  watchlist: string[];
+  drawings: Drawing[];
+  events: HitEvent[];
+  selected: string | null;
+  /** A past moment the chart should scroll to. */
+  focus: { symbol: string; time: number } | null;
+  user: { username: string; telegram: { available: boolean; connected: boolean } } | null;
+  signedIn: boolean;
+  /** waking: Render is starting. checking: it is reading the prices it missed. */
+  server: 'idle' | 'waking' | 'checking' | 'live';
+  unsaved: number;
+  dialog: 'account' | 'symbols' | 'telegram' | null;
+  toasts: Toast[];
+}
+
+const wide = typeof window !== 'undefined' && window.innerWidth >= 1240;
+export const COLORS = ['#78b7ff', '#b99cff', '#ff9ac2', '#8fd0c0'];
+export const LIGHT_INKS: Record<string, string> = {
+  '#78b7ff': '#2673c9',
+  '#b99cff': '#7a52d1',
+  '#ff9ac2': '#c2417a',
+  '#8fd0c0': '#23806c',
+};
+
+const savedColor = load('color', COLORS[0]);
+
+let state: State = {
+  view: 'chart',
+  menu: false,
+  symbol: load('symbol', 'BTCUSDT'),
+  interval: load<IntervalName>('interval', '1h'),
+  tool: 'cursor',
+  magnet: load('magnet', false),
+  theme: load<'dark' | 'light'>('theme', 'dark'),
+  color: COLORS.includes(savedColor) ? savedColor : COLORS[0],
+  panel: wide ? 'watchlist' : null,
+  watchlist: load('watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'TONUSDT', 'ADAUSDT']),
+  // The last known lines appear at once, even while the server is still waking.
+  drawings: load<Drawing[]>('drawings', []),
+  events: load<HitEvent[]>('events', []),
+  selected: null,
+  focus: null,
+  user: load<State['user']>('user', null),
+  signedIn: load<string | null>('token', null) !== null,
+  server: load<string | null>('token', null) ? 'waking' : 'idle',
+  unsaved: 0,
+  dialog: null,
+  toasts: [],
+};
+
+const REMEMBER = ['symbol', 'interval', 'magnet', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
+const listeners = new Set<() => void>();
+
+export const getState = () => state;
+
+export function setState(change: Partial<State>): void {
+  state = { ...state, ...change };
+  for (const key of REMEMBER) if (key in change) save(key, state[key]);
+  listeners.forEach((listener) => listener());
+}
+
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useStore<T>(pick: (state: State) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(state));
+}
+
+let toastId = 0;
+export function toast(value: Omit<Toast, 'id'>, ms = value.tone === 'alert' ? 0 : 6000): void {
+  const id = ++toastId;
+  setState({ toasts: [...state.toasts.slice(-3), { ...value, id }] });
+  if (ms) setTimeout(() => dismiss(id), ms);
+}
+
+export function dismiss(id: number): void {
+  setState({ toasts: state.toasts.filter((t) => t.id !== id) });
+}

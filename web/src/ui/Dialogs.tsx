@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { loadTickers, type Ticker } from '../binance';
+import { pair, percent, price } from '../format';
+import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegramStop } from '../server';
+import { getState, setState, useStore } from '../store';
+import { BrandMark, Icon } from './icons';
+import { openCoin } from './nav';
+
+const close = () => setState({ dialog: null });
+
+function Dialog({ title, brand, children }: { title: string; brand?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector('input')?.focus();
+  }, []);
+  return (
+    <dialog ref={ref} onClose={close} onClick={(e) => e.target === ref.current && close()} aria-label={title}>
+      <div className={`dialog-body${brand ? ' branded' : ''}`}>
+        <button className="dialog-close" aria-label="Close" onClick={close}>
+          <Icon name="close" />
+        </button>
+        {brand && <BrandMark size={58} />}
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+function Account() {
+  const signedIn = useStore((s) => s.signedIn);
+  const user = useStore((s) => s.user);
+  const [mode, setMode] = useState<'login' | 'signup'>('signup');
+  const [invite, setInvite] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => {
+    if (!signedIn) inviteNeeded().then(setInvite, () => {});
+  }, [signedIn]);
+
+  if (signedIn) {
+    return (
+      <Dialog title={user?.username ?? 'Account'}>
+        <p>Your lines and alerts are saved to this account. Sign in on another device to see them there.</p>
+        <button
+          className="button secondary"
+          onClick={() => {
+            leave();
+            close();
+          }}
+        >
+          Sign out
+        </button>
+      </Dialog>
+    );
+  }
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const text = (name: string) => String(data.get(name) ?? '');
+    setBusy(true);
+    setProblem('');
+    const timer = setTimeout(() => setSlow(true), 3000);
+    try {
+      await enter(mode, { username: text('username'), password: text('password'), inviteCode: text('inviteCode') });
+    } catch (error) {
+      setProblem((error as Error).message);
+    } finally {
+      clearTimeout(timer);
+      setBusy(false);
+      setSlow(false);
+    }
+  };
+
+  const action = mode === 'login' ? 'Sign in' : 'Create account';
+  return (
+    <Dialog title={mode === 'login' ? 'Welcome back' : 'Create your account'} brand>
+      <p>Your lines and alerts are saved here, so they are safe when the server sleeps.</p>
+      <form className="stack" onSubmit={submit}>
+        <label>
+          Username
+          <input name="username" autoComplete="username" autoCapitalize="none" required minLength={3} maxLength={30} />
+        </label>
+        <label>
+          Password
+          <span className="password-field">
+            <input name="password" type={visible ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} />
+            <button type="button" aria-pressed={visible} aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>
+              {visible ? 'Hide' : 'Show'}
+            </button>
+          </span>
+        </label>
+        {mode === 'signup' && invite && (
+          <label>
+            Invite code
+            <input name="inviteCode" required />
+          </label>
+        )}
+        {problem && (
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        )}
+        <button className="button" disabled={busy}>
+          {busy && <span className="spinner" />}
+          {busy ? 'Please wait' : action}
+        </button>
+        {slow && <p className="soft">The alert server was asleep. It needs about a minute to wake up.</p>}
+      </form>
+      <button
+        className="link"
+        onClick={() => {
+          setMode(mode === 'login' ? 'signup' : 'login');
+          setProblem('');
+        }}
+      >
+        {mode === 'login' ? 'New here? Create an account' : 'Have an account? Sign in'}
+      </button>
+    </Dialog>
+  );
+}
+
+let allCoins: Promise<Ticker[]> | null = null;
+
+function Symbols() {
+  const [coins, setCoins] = useState<Ticker[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [search, setSearch] = useState('');
+  const watchlist = useStore((s) => s.watchlist);
+
+  useEffect(() => {
+    allCoins ??= loadTickers();
+    allCoins.then(setCoins, () => {
+      allCoins = null;
+      setFailed(true);
+    });
+  }, []);
+
+  const wanted = search.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const rank = (t: Ticker) => {
+    const [base, quote] = pair(t.symbol);
+    return (base === wanted ? 0 : base.startsWith(wanted) ? 1 : 2) * 10 + (quote === 'USDT' ? 0 : quote === 'USDC' ? 1 : 2);
+  };
+  const found = (coins ?? [])
+    .filter((t) => t.symbol.includes(wanted) && (wanted || pair(t.symbol)[1] === 'USDT'))
+    .sort((a, b) => rank(a) - rank(b) || b.volume - a.volume)
+    .slice(0, 60);
+
+  const toggle = (symbol: string) =>
+    setState({ watchlist: watchlist.includes(symbol) ? watchlist.filter((s) => s !== symbol) : [...watchlist, symbol] });
+
+  return (
+    <Dialog title="Choose a coin">
+      <form
+        className="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (found[0]) openCoin(found[0].symbol);
+        }}
+      >
+        <Icon name="search" size={18} />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="BTC, ETH, SOL" aria-label="Search coins" />
+      </form>
+      <ul className="row-list compact results">
+        {found.map((t) => {
+          const added = watchlist.includes(t.symbol);
+          return (
+            <li key={t.symbol} className="row">
+              <button className="row-open" onClick={() => openCoin(t.symbol)}>
+                <span className="coin-mark">{pair(t.symbol)[0].slice(0, 1)}</span>
+                <span className="row-copy">
+                  <strong>{pair(t.symbol)[0]}</strong>
+                  <small>{pair(t.symbol)[1]}</small>
+                </span>
+                <span className="row-price">
+                  <strong>{price(t.last)}</strong>
+                  <small className={t.change < 0 ? 'down' : 'up'}>{percent(t.change)}</small>
+                </span>
+              </button>
+              <button className="button secondary small" onClick={() => toggle(t.symbol)} aria-label={`${added ? 'Remove' : 'Add'} ${t.symbol}`}>
+                {added ? 'Remove' : 'Add'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {!coins && !failed && <p className="soft">Loading coins</p>}
+      {failed && <p className="soft">The coin list did not load. Close this and try again.</p>}
+      {coins && !found.length && <p className="soft">No coin matches “{search}”.</p>}
+    </Dialog>
+  );
+}
+
+function TelegramDialog() {
+  const connected = useStore((s) => s.user?.telegram.connected);
+  const [url, setUrl] = useState('');
+  const [problem, setProblem] = useState('');
+
+  useEffect(() => {
+    if (connected) return;
+    let open = true;
+    telegramLink().then(
+      (link) => open && setUrl(link),
+      (error) => open && setProblem(error.message),
+    );
+    const timer = setInterval(async () => {
+      if (await telegramCheck().catch(() => false)) {
+        clearInterval(timer);
+        await reload().catch(() => {});
+      }
+    }, 3000);
+    return () => {
+      open = false;
+      clearInterval(timer);
+    };
+  }, [connected]);
+
+  if (connected) {
+    return (
+      <Dialog title="Telegram is on">
+        <p>You get a Telegram message each time price hits a line with an alert, even when this page is closed.</p>
+        <button className="button secondary" onClick={() => telegramStop().catch(() => {})}>
+          Stop Telegram messages
+        </button>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="Send alerts to Telegram">
+      <p>Open the bot in Telegram and press Start. This window changes by itself when it is connected.</p>
+      {problem ? (
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+      ) : url ? (
+        <a className="button" href={url} target="_blank" rel="noreferrer">
+          Open Telegram
+        </a>
+      ) : (
+        <p className="soft">Preparing your link</p>
+      )}
+    </Dialog>
+  );
+}
+
+export function Dialogs() {
+  const dialog = useStore((s) => s.dialog);
+  if (dialog === 'account') return <Account />;
+  if (dialog === 'symbols') return <Symbols />;
+  if (dialog === 'telegram' && getState().signedIn) return <TelegramDialog />;
+  return null;
+}

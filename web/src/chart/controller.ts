@@ -1,0 +1,553 @@
+import {
+  CandlestickSeries,
+  createChart,
+  CrosshairMode,
+  HistogramSeries,
+  LineStyle,
+  type IChartApi,
+  type ISeriesApi,
+  type Logical,
+  type UTCTimestamp,
+} from 'lightweight-charts';
+import { loadBars, loadTick, openStream } from '../binance';
+import type { Line } from '../line';
+import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
+import { distanceTo, handlesOf, LineLayer, shapeOf, type Projection } from './lines';
+
+export type Tool = 'cursor' | 'trend' | 'horizontal';
+
+export interface ChartColors {
+  background: string;
+  grid: string;
+  text: string;
+  up: string;
+  down: string;
+  volumeUp: string;
+  volumeDown: string;
+  /** The dashed line at the current price. */
+  price: string;
+  cross: string;
+  label: string;
+  alert: string;
+  onAlert: string;
+  onLine: string;
+  inks: Record<string, string>;
+}
+
+export interface ChartEvents {
+  onDrawn(line: Line): void;
+  onChanged(id: string, line: Line): void;
+  onSelect(id: string | null): void;
+  onBar(bar: Bar | null, digits: number): void;
+  /** Open time of the newest bar, 0 when nothing is loaded. */
+  onLatest(time: number): void;
+  onState(state: 'loading' | 'ready' | 'error'): void;
+}
+
+type Grip = { id: string; start: Line; part: 'first' | 'second' | 'all'; x: number; y: number; moved: boolean };
+
+/** Owns the chart: price data, drawing with mouse or finger, and moving lines. */
+export class ChartController {
+  private readonly chart: IChartApi;
+  private readonly candles: ISeriesApi<'Candlestick'>;
+  private readonly volume: ISeriesApi<'Histogram'>;
+  private readonly layer: LineLayer;
+  private readonly stopListening = new AbortController();
+  private stopStream: () => void = () => {};
+  private bars: Bar[] = [];
+  private interval: IntervalName = '1h';
+  private tick = 0.01;
+  private digits = 2;
+  /** Raised on every coin or timeframe change, so late answers for the old one are ignored. */
+  private load = 0;
+  private loadingOlder = false;
+  private noOlder = false;
+  private tool: Tool = 'cursor';
+  private magnet = false;
+  private color = '#78b7ff';
+  private anchor: { time: number; price: number; x: number; y: number } | null = null;
+  private grip: Grip | null = null;
+  private colors: ChartColors;
+
+  constructor(
+    private readonly box: HTMLElement,
+    colors: ChartColors,
+    private readonly events: ChartEvents,
+  ) {
+    this.colors = colors;
+    this.chart = createChart(box, { autoSize: true, ...this.look() });
+    this.candles = this.chart.addSeries(CandlestickSeries, {});
+    this.volume = this.chart.addSeries(HistogramSeries, {
+      priceScaleId: '',
+      priceFormat: { type: 'volume' },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    });
+    this.volume.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
+    this.layer = new LineLayer(this.projection, { handle: '', alert: '', onAlert: '', onLine: '', inks: {} });
+    this.candles.attachPrimitive(this.layer);
+    this.setColors(colors);
+
+    this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range && range.from < 60) void this.loadOlder();
+    });
+    this.chart.subscribeCrosshairMove((param) => {
+      const index = param.logical;
+      const bar = param.point && index !== undefined ? this.bars[index] : undefined;
+      this.events.onBar(bar ?? this.bars.at(-1) ?? null, this.digits);
+    });
+    this.listen();
+  }
+
+  destroy(): void {
+    this.load++;
+    this.stopStream();
+    this.stopListening.abort();
+    this.chart.remove();
+  }
+
+  // ------------------------------------------------------------- appearance
+
+  private look() {
+    const c = this.colors;
+    return {
+      layout: {
+        background: { color: c.background },
+        textColor: c.text,
+        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontSize: 11,
+      },
+      grid: { vertLines: { visible: false }, horzLines: { color: c.grid } },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: c.cross, labelBackgroundColor: c.label },
+        horzLine: { color: c.cross, labelBackgroundColor: c.label },
+      },
+      rightPriceScale: { borderColor: c.grid, scaleMargins: { top: 0.1, bottom: 0.18 } },
+      timeScale: { borderColor: c.grid, timeVisible: true, secondsVisible: false, rightOffset: 12 },
+    };
+  }
+
+  setColors(colors: ChartColors): void {
+    this.colors = colors;
+    this.chart.applyOptions(this.look());
+    this.candles.applyOptions({
+      upColor: colors.up,
+      downColor: colors.down,
+      borderVisible: false,
+      wickUpColor: colors.up,
+      wickDownColor: colors.down,
+      priceLineColor: colors.price,
+      priceLineStyle: LineStyle.Dashed,
+    });
+    this.layer.style = {
+      handle: colors.background,
+      alert: colors.alert,
+      onAlert: colors.onAlert,
+      onLine: colors.onLine,
+      inks: colors.inks,
+    };
+    if (this.bars.length) this.volume.setData(this.bars.map((b) => this.volumePoint(b)));
+    this.layer.refresh();
+  }
+
+  // ------------------------------------------------------------------- data
+
+  async show(symbol: string, interval: IntervalName): Promise<void> {
+    const load = ++this.load;
+    this.stopStream();
+    this.interval = interval;
+    this.bars = [];
+    this.noOlder = false;
+    this.loadingOlder = false;
+    this.cancelDraft();
+    this.candles.setData([]);
+    this.volume.setData([]);
+    this.events.onBar(null, this.digits);
+    this.events.onLatest(0);
+    this.events.onState('loading');
+    try {
+      const [bars, tick] = await Promise.all([loadBars(symbol, interval), loadTick(symbol)]);
+      if (load !== this.load) return;
+      this.tick = tick;
+      this.digits = Math.max(0, Math.round(-Math.log10(tick)));
+      this.candles.applyOptions({ priceFormat: { type: 'price', precision: this.digits, minMove: tick } });
+      this.replaceBars(bars);
+      this.chart.priceScale('right').applyOptions({ autoScale: true });
+      const visible = Math.max(40, Math.round(this.chart.timeScale().width() / 8));
+      this.chart.timeScale().setVisibleLogicalRange({
+        from: bars.length - visible,
+        to: bars.length + 12,
+      });
+      this.events.onState('ready');
+    } catch {
+      if (load === this.load) this.events.onState('error');
+      return;
+    }
+
+    let first = true;
+    this.stopStream = openStream([`${symbol.toLowerCase()}@kline_${interval}`], {
+      onOpen: async () => {
+        if (first) return void (first = false);
+        // Reconnected: fill in whatever was missed.
+        const bars = await loadBars(symbol, interval).catch(() => []);
+        if (load !== this.load || !bars.length) return;
+        this.replaceBars([...this.bars.filter((b) => b.time < bars[0].time), ...bars]);
+      },
+      onMessage: ({ e, k }) => {
+        if (load !== this.load || e !== 'kline') return;
+        this.addBar({ time: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v });
+      },
+    });
+  }
+
+  private async loadOlder(): Promise<void> {
+    if (this.loadingOlder || this.noOlder || !this.bars.length) return;
+    this.loadingOlder = true;
+    const load = this.load;
+    const symbol = this.symbol;
+    try {
+      const older = await loadBars(symbol, this.interval, this.bars[0].time);
+      if (load !== this.load) return;
+      if (older.length) this.replaceBars([...older, ...this.bars]);
+      else this.noOlder = true;
+    } catch {
+      // Scrolling again will try again.
+    } finally {
+      if (load === this.load) this.loadingOlder = false;
+    }
+  }
+
+  private symbol = '';
+  setSymbol(symbol: string, interval: IntervalName): void {
+    this.symbol = symbol;
+    void this.show(symbol, interval);
+  }
+
+  /** Days and weeks keep UTC dates, like the exchange. Shorter bars use the visitor's clock. */
+  private stamp(time: number): UTCTimestamp {
+    const shift = STEP[this.interval] >= STEP['1d'] ? 0 : new Date().getTimezoneOffset() * 60;
+    return (time / 1000 - shift) as UTCTimestamp;
+  }
+
+  private volumePoint(bar: Bar) {
+    const color = bar.close >= bar.open ? this.colors.volumeUp : this.colors.volumeDown;
+    return { time: this.stamp(bar.time), value: bar.volume, color };
+  }
+
+  private replaceBars(bars: Bar[]): void {
+    this.bars = bars;
+    this.candles.setData(bars.map((b) => ({ ...b, time: this.stamp(b.time) })));
+    this.volume.setData(bars.map((b) => this.volumePoint(b)));
+    this.events.onBar(bars.at(-1) ?? null, this.digits);
+    this.events.onLatest(bars.at(-1)?.time ?? 0);
+  }
+
+  private addBar(bar: Bar): void {
+    const last = this.bars.at(-1);
+    if (last && bar.time < last.time) return;
+    if (last?.time === bar.time) this.bars[this.bars.length - 1] = bar;
+    else this.bars.push(bar);
+    this.candles.update({ ...bar, time: this.stamp(bar.time) });
+    this.volume.update(this.volumePoint(bar));
+    this.events.onLatest(bar.time);
+    this.events.onBar(bar, this.digits);
+  }
+
+  // ----------------------------------------------------- pixels <-> time, price
+
+  /** Bar position of a time. Works between bars, before the first and after the last. */
+  private indexOf(time: number): number | null {
+    const bars = this.bars;
+    if (!bars.length) return null;
+    const step = STEP[this.interval];
+    const end = bars.length - 1;
+    if (time <= bars[0].time) return (time - bars[0].time) / step;
+    if (time >= bars[end].time) return end + (time - bars[end].time) / step;
+    let low = 0;
+    let high = end;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (bars[middle].time <= time) low = middle;
+      else high = middle;
+    }
+    return low + (time - bars[low].time) / (bars[high].time - bars[low].time);
+  }
+
+  private timeOf(index: number): number | null {
+    const bars = this.bars;
+    if (!bars.length) return null;
+    const step = STEP[this.interval];
+    const end = bars.length - 1;
+    if (index <= 0) return bars[0].time + index * step;
+    if (index >= end) return bars[end].time + (index - end) * step;
+    const low = Math.floor(index);
+    return bars[low].time + (index - low) * (bars[low + 1].time - bars[low].time);
+  }
+
+  private scale(): [origin: number, spacing: number] | null {
+    const time = this.chart.timeScale();
+    const a = time.logicalToCoordinate(0 as Logical);
+    const b = time.logicalToCoordinate(1 as Logical);
+    return a === null || b === null || a === b ? null : [a, b - a];
+  }
+
+  private readonly projection: Projection = {
+    x: (time) => {
+      const scale = this.scale();
+      const index = this.indexOf(time);
+      return scale && index !== null ? scale[0] + index * scale[1] : null;
+    },
+    y: (price) => this.candles.priceToCoordinate(price),
+    timeAt: (x) => {
+      const scale = this.scale();
+      return scale ? this.timeOf((x - scale[0]) / scale[1]) : null;
+    },
+    width: () => this.chart.timeScale().width(),
+    format: (price) => price.toFixed(this.digits),
+  };
+
+  private roundPrice(price: number): number {
+    return Number((Math.max(1, Math.round(price / this.tick)) * this.tick).toFixed(this.digits));
+  }
+
+  /** The time and price under the pointer. Times stick to bars, like on other trading charts. */
+  private pointAt(x: number, y: number): { time: number; price: number } | null {
+    const scale = this.scale();
+    const raw = this.candles.coordinateToPrice(y);
+    if (!scale || raw === null) return null;
+    const index = Math.round((x - scale[0]) / scale[1]);
+    const time = this.timeOf(index);
+    if (time === null) return null;
+    let price: number = raw;
+    const bar = this.bars[index];
+    if (this.magnet && bar) {
+      const levels = [bar.open, bar.high, bar.low, bar.close];
+      const gap = (p: number) => Math.abs((this.candles.priceToCoordinate(p) ?? 1e9) - y);
+      const nearest = levels.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+      if (gap(nearest) < 30) price = nearest;
+    }
+    return { time, price: this.roundPrice(price) };
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  setTool(tool: Tool): void {
+    this.tool = tool;
+    this.cancelDraft();
+    this.setCursor(tool === 'cursor' ? '' : 'crosshair');
+  }
+
+  setMagnet(on: boolean): void {
+    this.magnet = on;
+  }
+
+  setColor(color: string): void {
+    this.color = color;
+  }
+
+  setDrawings(drawings: Drawing[], selected: string | null): void {
+    const held = this.grip?.moved ? this.layer.drawings.find((d) => d.id === this.grip!.id) : undefined;
+    this.layer.drawings = held ? drawings.map((d) => (d.id === held.id ? held : d)) : drawings;
+    this.layer.selected = selected;
+    this.layer.refresh();
+  }
+
+  private cancelDraft(): void {
+    this.anchor = null;
+    this.layer.draft = null;
+    this.layer.refresh();
+  }
+
+  private setCursor(cursor: string): void {
+    // The chart sets its own cursor on inner elements, so a class on the box is used to win.
+    this.box.dataset.cursor = cursor;
+  }
+
+  private listen(): void {
+    const { signal } = this.stopListening;
+    const on = (type: string, handler: (event: any) => void, options = {}) =>
+      this.box.addEventListener(type, handler, { signal, capture: true, ...options });
+
+    on('pointerdown', (e: PointerEvent) => this.down(e));
+    on('pointermove', (e: PointerEvent) => this.move(e));
+    on('pointerleave', () => {
+      if (this.grip || !this.layer.hovered) return;
+      this.layer.hovered = null;
+      this.layer.refresh();
+    });
+    // While we handle a press, keep the chart from scrolling under it.
+    const block = (e: Event) => {
+      if (!this.grip && this.tool === 'cursor') return;
+      if (!this.inside(e)) return;
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+    };
+    on('mousedown', block);
+    on('touchstart', block, { passive: false });
+    on('touchmove', block, { passive: false });
+    window.addEventListener('pointerup', (e) => this.up(e), { signal });
+    window.addEventListener('pointercancel', () => this.release(), { signal });
+  }
+
+  private position(e: PointerEvent): [number, number] {
+    const rect = this.box.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  /** Is the event over the candles, and not over the price or time axis? */
+  private inside(e: Event): boolean {
+    const point = 'touches' in e ? (e as TouchEvent).touches[0] : (e as MouseEvent);
+    if (!point) return true;
+    const rect = this.box.getBoundingClientRect();
+    const x = point.clientX - rect.left;
+    const y = point.clientY - rect.top;
+    return x < this.projection.width() && y < rect.height - this.chart.timeScale().height();
+  }
+
+  private find(x: number, y: number, reach: number): { drawing: Drawing; part: Grip['part'] } | null {
+    const ordered = [...this.layer.drawings].sort(
+      (a, b) => Number(b.id === this.layer.selected) - Number(a.id === this.layer.selected),
+    );
+    for (const drawing of ordered) {
+      if (drawing.kind === 'trend') {
+        const ends = handlesOf(drawing, this.projection);
+        const near = ends.findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < reach + 4);
+        if (near >= 0) return { drawing, part: near === 0 ? 'first' : 'second' };
+      }
+      const shape = shapeOf(drawing, this.projection);
+      if (shape && distanceTo(shape, x, y) < reach) return { drawing, part: 'all' };
+    }
+    return null;
+  }
+
+  private down(e: PointerEvent): void {
+    if (e.button !== 0 || !e.isPrimary || !this.inside(e)) return;
+    const [x, y] = this.position(e);
+    if (this.tool !== 'cursor') {
+      const point = this.pointAt(x, y);
+      if (!point) return;
+      if (this.tool === 'horizontal') {
+        this.finish({ kind: 'horizontal', t1: 0, p1: point.price, t2: 0, p2: point.price, extend: true });
+      } else if (this.anchor) {
+        this.finishTrend(point);
+      } else {
+        this.anchor = { ...point, x, y };
+        this.preview(point);
+      }
+      return;
+    }
+    const found = this.find(x, y, e.pointerType === 'touch' ? 16 : 7);
+    if (found) {
+      const { drawing, part } = found;
+      this.grip = { id: drawing.id, start: { ...drawing }, part, x, y, moved: false };
+    }
+    this.events.onSelect(found?.drawing.id ?? null);
+  }
+
+  private move(e: PointerEvent): void {
+    const [x, y] = this.position(e);
+    if (this.grip) return this.drag(x, y);
+    if (this.tool !== 'cursor') {
+      const point = this.pointAt(x, y);
+      if (point) this.preview(point);
+      return;
+    }
+    if (e.pointerType === 'touch' || e.buttons) return;
+    const found = this.inside(e) ? this.find(x, y, 7) : null;
+    this.setCursor(found ? (found.part === 'all' ? 'move' : 'grab') : '');
+    if ((found?.drawing.id ?? null) !== this.layer.hovered) {
+      this.layer.hovered = found?.drawing.id ?? null;
+      this.layer.refresh();
+    }
+  }
+
+  private up(e: PointerEvent): void {
+    if (this.anchor && this.tool === 'trend') {
+      // Press, drag and let go also draws a line, which is easier with a finger.
+      const [x, y] = this.position(e);
+      const point = this.pointAt(x, y);
+      if (point && Math.hypot(x - this.anchor.x, y - this.anchor.y) > 12) this.finishTrend(point);
+    }
+    this.release();
+  }
+
+  private release(): void {
+    const grip = this.grip;
+    this.grip = null;
+    if (!grip?.moved) return;
+    const line = this.layer.drawings.find((d) => d.id === grip.id);
+    if (line) this.events.onChanged(grip.id, line);
+  }
+
+  private drag(x: number, y: number): void {
+    const grip = this.grip!;
+    if (!grip.moved && Math.hypot(x - grip.x, y - grip.y) < 4) return;
+    const point = this.pointAt(x, y);
+    const origin = this.pointAt(grip.x, grip.y);
+    if (!point || !origin) return;
+    grip.moved = true;
+    const line = { ...grip.start };
+    if (line.kind === 'horizontal') {
+      line.p1 = line.p2 = point.price;
+    } else if (grip.part === 'all') {
+      const dt = point.time - origin.time;
+      const dp = (this.candles.coordinateToPrice(y) ?? 0) - (this.candles.coordinateToPrice(grip.y) ?? 0);
+      line.t1 += dt;
+      line.t2 += dt;
+      line.p1 = this.roundPrice(line.p1 + dp);
+      line.p2 = this.roundPrice(line.p2 + dp);
+    } else if (grip.part === 'first') {
+      if (point.time >= line.t2) return; // keep the first point on the left
+      line.t1 = point.time;
+      line.p1 = point.price;
+    } else {
+      if (point.time <= line.t1) return;
+      line.t2 = point.time;
+      line.p2 = point.price;
+    }
+    if (line.t1 < 0) return;
+    this.layer.drawings = this.layer.drawings.map((d) => (d.id === grip.id ? { ...d, ...line, id: d.id } : d));
+    this.layer.refresh();
+  }
+
+  private trendTo(point: { time: number; price: number }): Line | null {
+    const a = this.anchor!;
+    if (point.time === a.time) return null;
+    const [l, r] = a.time < point.time ? [a, point] : [point, a];
+    return { kind: 'trend', t1: l.time, p1: l.price, t2: r.time, p2: r.price, extend: true };
+  }
+
+  private preview(point: { time: number; price: number }): void {
+    if (this.tool === 'horizontal') {
+      const flat = { kind: 'horizontal' as const, t1: 0, p1: point.price, t2: 0, p2: point.price, extend: true };
+      this.layer.draft = { ...flat, color: this.color };
+    } else if (this.anchor) {
+      const line = this.trendTo(point);
+      this.layer.draft = line && { ...line, color: this.color };
+    }
+    this.layer.refresh();
+  }
+
+  private finishTrend(point: { time: number; price: number }): void {
+    const line = this.trendTo(point);
+    if (line && line.t1 >= 0) this.finish(line);
+  }
+
+  private finish(line: Line): void {
+    this.cancelDraft();
+    this.events.onDrawn(line);
+  }
+
+  // ------------------------------------------------------------- navigation
+
+  /** Scroll so that a past moment, such as an alert hit, is in view. */
+  goTo(time: number): void {
+    const index = this.indexOf(time);
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (index === null || !range) return;
+    if (index < 0 || (index > range.from && index < range.to)) return;
+    const half = (range.to - range.from) / 2;
+    this.chart.timeScale().setVisibleLogicalRange({ from: index - half, to: index + half });
+  }
+}

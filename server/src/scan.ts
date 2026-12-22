@@ -1,0 +1,138 @@
+import { activeSpan, priceAt, type Line } from './line.js';
+
+export interface Candle {
+  open: number; // open time, ms
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
+export interface Hit {
+  time: number;
+  linePrice: number;
+}
+
+export type Interval = '1s' | '1m' | '1h';
+export const LENGTH: Record<Interval, number> = { '1s': 1_000, '1m': 60_000, '1h': 3_600_000 };
+const FINER: Record<Interval, Interval | null> = { '1h': '1m', '1m': '1s', '1s': null };
+
+export interface CandleSource {
+  /** Every candle whose open time is in [start, end). */
+  candles(interval: Interval, start: number, end: number): Promise<Candle[]>;
+}
+
+/**
+ * Did price meet the line between `from` and the end of this candle?
+ * `prevClose` closes the hole between two candles: if one ends at 100 and the
+ * next opens at 102, a line at 101 was still crossed.
+ */
+export function touches(
+  line: Line,
+  candle: Candle,
+  candleEnd: number,
+  from: number,
+  prevClose: number | null,
+): boolean {
+  const [born, dies] = activeSpan(line);
+  const a = Math.max(from, born);
+  const b = Math.min(candleEnd, dies);
+  if (a > b || b < candle.open) return false;
+  const v1 = priceAt(line, a);
+  const v2 = priceAt(line, b);
+  const before = prevClose ?? candle.o;
+  const low = Math.min(candle.l, before);
+  const high = Math.max(candle.h, before);
+  return high >= Math.min(v1, v2) && low <= Math.max(v1, v2);
+}
+
+export function hitOf(line: Line, candle: Candle): Hit {
+  const [born, dies] = activeSpan(line);
+  const time = Math.min(Math.max(candle.open, born), dies);
+  return { time, linePrice: priceAt(line, time) };
+}
+
+interface Segment {
+  interval: Interval;
+  start: number;
+  end: number;
+}
+
+const up = (t: number, step: number) => Math.ceil(t / step) * step;
+const down = (t: number, step: number) => Math.floor(t / step) * step;
+
+/**
+ * Cover [from, to) with as few downloads as possible: seconds at the ragged
+ * edges, minutes in the middle, and hours when the gap is long. Every segment
+ * starts and ends exactly on a candle boundary, so nothing from before the
+ * alert was set can leak in.
+ */
+export function plan(from: number, to: number): Segment[] {
+  const out: Segment[] = [];
+  const push = (interval: Interval, start: number, end: number) => {
+    if (end > start) out.push({ interval, start, end });
+  };
+  const m1 = up(from, LENGTH['1m']);
+  const m2 = down(to, LENGTH['1m']);
+  if (m1 >= m2) {
+    push('1s', from, to);
+    return out;
+  }
+  push('1s', from, m1);
+  const h1 = up(m1, LENGTH['1h']);
+  const h2 = down(m2, LENGTH['1h']);
+  if (h2 - h1 > 12 * LENGTH['1h']) {
+    push('1m', m1, h1);
+    push('1h', h1, h2);
+    push('1m', h2, m2);
+  } else {
+    push('1m', m1, m2);
+  }
+  push('1s', m2, to);
+  return out;
+}
+
+/**
+ * Find the first moment in [from, to) when price met the line.
+ *
+ * Big candles are used as a quick filter. A candle that might contain a hit is
+ * opened up into smaller ones, down to one second, so the answer is exact.
+ */
+export async function firstHit(
+  line: Line,
+  from: number,
+  to: number,
+  source: CandleSource,
+): Promise<Hit | null> {
+  const start = down(from, 1000);
+  if (to <= start) return null;
+
+  // One extra second gives us the price just before the period starts.
+  const seed = await source.candles('1s', start - 1000, start);
+  const state = { prev: seed.at(-1)?.c ?? null, cursor: start };
+
+  const walk = async (seg: Segment): Promise<Hit | null> => {
+    const len = LENGTH[seg.interval];
+    const finer = FINER[seg.interval];
+    for (const candle of await source.candles(seg.interval, seg.start, seg.end)) {
+      const end = candle.open + len;
+      if (touches(line, candle, end, state.cursor, state.prev)) {
+        if (!finer) return hitOf(line, candle);
+        const inside: Segment = { interval: finer, start: candle.open, end };
+        const hit = await walk(inside);
+        if (hit) return hit;
+        // No finer data for this period: the bigger candle is the best answer we have.
+        if (!(await source.candles(finer, inside.start, inside.end)).length) return hitOf(line, candle);
+      }
+      state.prev = candle.c;
+      state.cursor = end;
+    }
+    return null;
+  };
+
+  for (const seg of plan(start, to)) {
+    const hit = await walk(seg);
+    if (hit) return hit;
+  }
+  return null;
+}

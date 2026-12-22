@@ -1,0 +1,24 @@
+# Render reads this file when you choose New > Blueprint.
+services:
+  - type: web
+    name: crossline-server
+    runtime: node
+    plan: free
+    region: singapore # Binance refuses some regions, such as the US
+    rootDir: server
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: APP_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: WEB_URL
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: INVITE_CODE
+        sync: false

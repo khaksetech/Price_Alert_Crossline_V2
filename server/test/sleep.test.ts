@@ -1,0 +1,253 @@
+/** Runs the real server as its own process, kills it, and starts it again. */
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { after, before } from 'node:test';
+import { openDb } from '../src/db.js';
+import { FakeExchange } from './fake-exchange.js';
+
+const PORT = 4391;
+const API = `http://127.0.0.1:${PORT}`;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const nowSecond = () => Math.floor(Date.now() / 1000);
+
+const exchange = new FakeExchange(() => 100);
+const messages: { chat_id: string; text: string }[] = [];
+let telegramDown = false;
+let updates: object[] = [];
+const telegram = createServer((req, res) => {
+  let raw = '';
+  req.on('data', (d) => (raw += d));
+  req.on('end', () => {
+    const body = JSON.parse(raw || '{}');
+    const reply = (result: unknown) => res.end(JSON.stringify({ ok: true, result }));
+    if (telegramDown) return void res.writeHead(502).end('{"ok":false}');
+    if (req.url!.endsWith('/getMe')) return reply({ username: 'test_bot' });
+    if (req.url!.endsWith('/getUpdates')) return reply(body.offset ? [] : updates);
+    messages.push(body);
+    reply({});
+  });
+});
+
+let env: NodeJS.ProcessEnv;
+let folder: string;
+let server: ChildProcess | null = null;
+let token = '';
+
+async function wake(): Promise<void> {
+  server = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), join(import.meta.dirname, '../src/index.ts')], {
+    env,
+    cwd: folder,
+    stdio: process.env.SHOW ? 'inherit' : 'ignore',
+  });
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(`${API}/health`).then((r) => r.ok, () => false)) return;
+    await wait(100);
+  }
+  throw new Error('The server did not start');
+}
+
+async function kill(signal: NodeJS.Signals): Promise<void> {
+  const gone = new Promise((resolve) => server!.once('exit', resolve));
+  server!.kill(signal);
+  await gone;
+  await rm(join(folder, 'data', 'postmaster.pid'), { force: true });
+}
+
+async function api(method: string, path: string, body?: object): Promise<any> {
+  const res = await fetch(API + path, {
+    method,
+    headers: { authorization: `Bearer ${token}`, ...(body && { 'content-type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+  return data;
+}
+
+async function until<T>(what: string, check: () => Promise<T | false | undefined>, ms = 15_000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(150)) {
+    const value = await check();
+    if (value) return value;
+  }
+  throw new Error(`Timed out: ${what}`);
+}
+
+const eventFor = (id: string) => async () =>
+  (await api('GET', '/api/everything')).events.find((e: any) => e.drawingId === id);
+
+async function draw(line: object, withAlert = true): Promise<string> {
+  const id = randomUUID();
+  const base = { symbol: 'BTCUSDT', kind: 'horizontal', t1: 0, p1: 1, t2: 0, p2: 1, extend: true, color: '#3366cc' };
+  await api('PUT', `/api/drawings/${id}`, { ...base, ...line });
+  if (withAlert) await api('POST', `/api/drawings/${id}/alert`, { note: 'take profit' });
+  return id;
+}
+
+before(async () => {
+  const at = await exchange.listen();
+  await new Promise<void>((r) => telegram.listen(0, '127.0.0.1', r));
+  folder = await mkdtemp(join(tmpdir(), 'crossline-'));
+  env = {
+    ...process.env,
+    NODE_OPTIONS: '',
+    PORT: String(PORT),
+    BINANCE_REST: at.rest,
+    BINANCE_STREAM: at.stream,
+    TELEGRAM_BOT_TOKEN: 'x',
+    TELEGRAM_API: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}`,
+  };
+  delete env.DATABASE_URL;
+  await wake();
+  token = (await api('POST', '/api/signup', { username: 'Dara', password: 'long enough', timeZone: 'Asia/Phnom_Penh' })).token;
+});
+
+after(async () => {
+  server?.kill('SIGKILL');
+  telegram.close();
+  await exchange.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('connects Telegram through the bot link', async () => {
+  const { url } = await api('POST', '/api/telegram/link');
+  updates = [{ update_id: 5, message: { text: `/start ${url.split('=')[1]}`, chat: { id: 77, type: 'private' } } }];
+  assert.equal((await api('POST', '/api/telegram/check')).connected, true);
+  updates = [];
+});
+
+test('awake: a touch is reported within seconds', async () => {
+  const id = await draw({ p1: 110, p2: 110 });
+  await wait(4500);
+  assert.equal(await eventFor(id)(), undefined);
+  const spike = nowSecond() + 1;
+  exchange.price = (s) => (s === spike ? 111 : 100);
+  const event = await until('live hit', eventFor(id));
+  assert.equal(event.hitAt, spike * 1000);
+  assert.ok(event.foundAt - event.hitAt < 6000, `took ${event.foundAt - event.hitAt} ms`);
+});
+
+test('asleep: price touches both kinds of line and comes back, found on waking', async () => {
+  exchange.price = () => 100;
+  const now = Date.now();
+  const flat = await draw({ p1: 120, p2: 120 });
+  const far = await draw({ p1: 500, p2: 500 });
+  const silent = await draw({ p1: 120, p2: 120 }, false);
+  // Falling line: 90 at the start, 80 a hundred seconds later.
+  const trend = await draw({ kind: 'trend', t1: now, p1: 90, t2: now + 100_000, p2: 80 });
+  await wait(1500);
+  await kill('SIGKILL'); // no chance to save anything
+  messages.length = 0;
+
+  const up = nowSecond() + 1;
+  const dip = nowSecond() + 3;
+  exchange.price = (s) => (s === up ? 121 : s === dip ? 70 : 100);
+  await wait(6500); // the price is back at 100 long before the server returns
+
+  await wake();
+  const a = await until('missed horizontal hit', eventFor(flat));
+  const b = await until('missed trend hit', eventFor(trend));
+  assert.equal(a.hitAt, up * 1000);
+  assert.equal(a.price, 120);
+  assert.equal(a.note, 'take profit');
+  assert.equal(b.hitAt, dip * 1000);
+  assert.ok(b.price < 90 && b.price > 88, String(b.price));
+
+  const { drawings, events } = await api('GET', '/api/everything');
+  const status = (id: string) => drawings.find((d: any) => d.id === id).alert?.status;
+  assert.deepEqual([flat, trend, far, silent].map(status), ['triggered', 'triggered', 'active', undefined]);
+  assert.equal(events.filter((e: any) => e.drawingId === silent).length, 0);
+  await until('Telegram messages', async () => messages.length === 2);
+  assert.match(messages[0]!.text, /BTCUSDT hit your horizontal line\nPrice: 120\.00/);
+
+  await kill('SIGKILL');
+  await wake();
+  await api('GET', '/wake');
+  assert.equal((await api('GET', '/api/everything')).events.length, events.length, 'no hit is reported twice');
+  assert.equal(messages.length, 2);
+  await api('DELETE', `/api/drawings/${far}`);
+});
+
+test('a hit found while Telegram is down is sent after the next wake-up', async () => {
+  exchange.price = () => 100;
+  telegramDown = true;
+  messages.length = 0;
+  const id = await draw({ p1: 130, p2: 130 });
+  await wait(4500);
+  const spike = nowSecond() + 1;
+  exchange.price = (s) => (s === spike ? 131 : 100);
+  await until('hit', eventFor(id));
+  await wait(500);
+  await kill('SIGKILL');
+  telegramDown = false;
+  await wake();
+  await until('late Telegram message', async () => messages.length === 1);
+});
+
+test('exchange unreachable for a while: the gap is filled afterwards', async () => {
+  exchange.price = () => 100;
+  const id = await draw({ p1: 140, p2: 140 });
+  await wait(4500);
+  exchange.down = true;
+  exchange.dropConnections();
+  const spike = nowSecond() + 1;
+  exchange.price = (s) => (s === spike ? 141 : 100);
+  await wait(4000);
+  exchange.down = false;
+  assert.equal((await until('hit in the gap', eventFor(id), 40_000)).hitAt, spike * 1000);
+});
+
+test('moving a line moves its alert, and old prices do not count', async () => {
+  const spike = nowSecond() - 5;
+  exchange.price = (s) => (s === spike ? 151 : 100);
+  const id = await draw({ p1: 160, p2: 160 });
+  await api('PUT', `/api/drawings/${id}`, {
+    symbol: 'BTCUSDT', kind: 'horizontal', t1: 0, p1: 150, t2: 0, p2: 150, extend: true, color: '#3366cc',
+  });
+  await wait(5000);
+  assert.equal(await eventFor(id)(), undefined);
+  const next = nowSecond() + 1;
+  exchange.price = (s) => (s === next ? 151 : 100);
+  assert.equal((await until('hit', eventFor(id))).hitAt, next * 1000);
+});
+
+test('people cannot read or change each other’s lines', async () => {
+  const id = await draw({ p1: 900, p2: 900 });
+  const mine = token;
+  token = (await api('POST', '/api/signup', { username: 'other', password: 'long enough' })).token;
+  assert.equal((await api('GET', '/api/everything')).drawings.length, 0);
+  await assert.rejects(api('POST', `/api/drawings/${id}/alert`, {}), { status: 404 });
+  await assert.rejects(
+    api('PUT', `/api/drawings/${id}`, { symbol: 'BTCUSDT', kind: 'horizontal', t1: 0, p1: 5, t2: 0, p2: 5, extend: true, color: '#3366cc' }),
+    { status: 404 },
+  );
+  await api('DELETE', `/api/drawings/${id}`);
+  token = `${mine.slice(0, -2)}xx`;
+  await assert.rejects(api('GET', '/api/everything'), { status: 401 });
+  token = mine;
+  assert.ok((await api('GET', '/api/everything')).drawings.some((d: any) => d.id === id));
+});
+
+test('asleep for 20 days: the exact second is still found', async () => {
+  await kill('SIGKILL');
+  const day = 86_400;
+  const spike = nowSecond() - 13 * day - 4321;
+  exchange.price = (s) => (s === spike ? 901 : 100);
+  const db = await openDb(undefined, join(folder, 'data'));
+  await db.query(`update alerts set checked_until = $1 where status = 'active'`, [Date.now() - 20 * day * 1000]);
+  await db.close();
+  messages.length = 0;
+  exchange.requests = 0;
+  await wake();
+  const event = await until('old hit', async () =>
+    (await api('GET', '/api/everything')).events.find((e: any) => e.hitAt === spike * 1000));
+  assert.equal(event.price, 900);
+  assert.ok(exchange.requests < 15, `${exchange.requests} downloads`);
+  await until('message', async () => messages.length === 1);
+  assert.match(messages[0]!.text, /Late by 13d 1h/);
+});

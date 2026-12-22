@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "functions": { "api/wake.js": { "maxDuration": 60 } },
+  "schedules": {
+    "wake-alert-server": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/wake",
+      "requestMethod": "GET"
+    }
+  }
+}

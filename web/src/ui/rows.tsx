@@ -1,0 +1,145 @@
+import { lineName, pair, percent, price, when } from '../format';
+import { priceAt } from '../line';
+import { useQuote } from '../prices';
+import { hitTitle, lateBy, removeAlert, removeDrawing, setAlert } from '../server';
+import { getState, setState, useStore } from '../store';
+import type { Drawing, HitEvent } from '../types';
+import { Icon } from './icons';
+import { openCoin, openHit, openLine } from './nav';
+
+const tone = (change: number) => (change < 0 ? 'down' : 'up');
+
+export function CoinRow({ symbol }: { symbol: string }) {
+  const quote = useQuote(symbol);
+  const current = useStore((s) => s.symbol === symbol);
+  const [base, quoteCoin] = pair(symbol);
+  return (
+    <li className={`row${current ? ' current' : ''}`}>
+      <button className="row-open" onClick={() => openCoin(symbol)}>
+        <span className="coin-mark">{base.slice(0, 1)}</span>
+        <span className="row-copy">
+          <strong>{base}</strong>
+          <small>{quoteCoin}</small>
+        </span>
+        <span className="row-price">
+          <strong>{quote ? price(quote.last) : ''}</strong>
+          {quote && <small className={tone(quote.change)}>{percent(quote.change)}</small>}
+        </span>
+      </button>
+      <button
+        className="row-remove"
+        aria-label={`Remove ${base} from the watchlist`}
+        title="Remove"
+        onClick={() => setState({ watchlist: getState().watchlist.filter((s) => s !== symbol) })}
+      >
+        <Icon name="close" size={13} />
+      </button>
+    </li>
+  );
+}
+
+const STATUS = {
+  active: ['Watching', 'good'],
+  triggered: ['Hit', 'warn'],
+  expired: ['Ended', ''],
+  none: ['No alert', ''],
+} as const;
+
+export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
+  const quote = useQuote(line.symbol);
+  const target = priceAt(line, Date.now());
+  const away = quote && Math.abs(target / quote.last - 1) * 100;
+  const status = line.alert?.status ?? 'none';
+  const [label, look] = STATUS[status];
+  const armed = status === 'active';
+  return (
+    <li className="row">
+      <button className="row-open" onClick={() => openLine(line)}>
+        <span className="line-swatch" style={{ background: line.color }} />
+        <span className="row-copy">
+          <strong>
+            {pair(line.symbol)[0]} {lineName(line.kind).toLowerCase()}
+          </strong>
+          <small>
+            <span className="mono">{price(target)}</span>
+            {away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
+          </small>
+          {line.alert?.note && <small>{line.alert.note}</small>}
+        </span>
+        {!small && <span className={`pill ${look}`}>{label}</span>}
+      </button>
+      <span className="row-actions">
+        <button
+          className="icon-button"
+          aria-pressed={armed}
+          aria-label={armed ? 'Turn off alert' : 'Set alert'}
+          title={armed ? 'Turn off alert' : 'Set alert'}
+          onClick={() => (armed ? removeAlert(line.id) : setAlert(line.id, line.alert?.note ?? ''))}
+        >
+          <Icon name="bell" size={15} />
+        </button>
+        {!small && (
+          <button className="icon-button danger" aria-label="Delete line" title="Delete line" onClick={() => removeDrawing(line.id)}>
+            <Icon name="trash" size={15} />
+          </button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+export function HitRow({ event }: { event: HitEvent }) {
+  const late = lateBy(event);
+  return (
+    <li className="row">
+      <button className="row-open" onClick={() => openHit(event)}>
+        <span className="coin-mark">
+          <Icon name="bell" size={15} />
+        </span>
+        <span className="row-copy">
+          <strong>{hitTitle(event)}</strong>
+          <small>
+            {when(event.hitAt)}
+            {event.note && `, ${event.note}`}
+          </small>
+          {late && <small className="late">Found {late} later, the server was asleep</small>}
+        </span>
+        <span className="row-price">
+          <strong>{price(event.price)}</strong>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+export function SignInFirst() {
+  return (
+    <div className="empty-state">
+      <span className="empty-illustration">
+        <Icon name="bell" size={17} />
+      </span>
+      <strong>Sign in to use alerts</strong>
+      <span>Your lines are saved to your account, and you get an alert when price reaches them.</span>
+      <button className="button" onClick={() => setState({ dialog: 'account' })}>
+        Sign in
+      </button>
+    </div>
+  );
+}
+
+export function Empty({ title, text, action, onAction }: { title: string; text: string; action?: string; onAction?: () => void }) {
+  return (
+    <div className="empty-state">
+      <span className="empty-illustration">
+        <Icon name="bell" size={17} />
+      </span>
+      <strong>{title}</strong>
+      <span>{text}</span>
+      {action && (
+        <button className="button secondary" onClick={onAction}>
+          {action}
+        </button>
+      )}
+    </div>
+  );
+}
