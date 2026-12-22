@@ -15,6 +15,16 @@ export function priceAt(line: Line, t: number): number {
   return line.p1 + ((line.p2 - line.p1) * (t - line.t1)) / (line.t2 - line.t1);
 }
 
+/** Price of the line now. A line that has ended keeps the price of its last point. */
+export function levelNow(line: Line): number {
+  return priceAt(line, hasEnded(line) ? line.t2 : Date.now());
+}
+
+/** A fixed trend line whose second point is in the past. Price can't reach it any more. */
+export function hasEnded(line: Line): boolean {
+  return line.kind === 'trend' && !line.extend && line.t2 <= Date.now();
+}
+
 /** The period in which the line exists and can be hit. */
 export function activeSpan(line: Line): [number, number] {
   if (line.kind === 'horizontal') return [-Infinity, Infinity];

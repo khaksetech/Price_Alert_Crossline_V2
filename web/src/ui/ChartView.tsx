@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { clock, untilClose } from '../bars';
 import { ChartController, type ChartColors, type Tool } from '../chart/controller';
 import { pair, percent, price } from '../format';
 import type { Line } from '../line';
 import { useQuote } from '../prices';
-import { saveDrawing } from '../server';
+import { saveDrawing, serverTime } from '../server';
 import { getState, LIGHT_INKS, setState, useStore } from '../store';
-import { INTERVALS, STEP, type Bar } from '../types';
+import { INTERVALS, type Bar, type IntervalName } from '../types';
 import { deleteLine } from './confirm';
 import { Icon, type IconName } from './icons';
 import { LineBar } from './LineBar';
@@ -35,30 +36,27 @@ function readColors(): ChartColors {
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: 'cursor', icon: 'cursor', label: 'Select and move' },
-  { tool: 'trend', icon: 'trend', label: 'Trend line' },
+  { tool: 'trend', icon: 'extend', label: 'Trend line' },
+  { tool: 'segment', icon: 'trend', label: 'Fixed trend line' },
   { tool: 'horizontal', icon: 'horizontal', label: 'Horizontal line' },
 ];
 
 const HELP: Record<Tool, string> = {
   cursor: 'Drag to scroll, use the wheel or pinch to zoom. Click a line to change it.',
-  trend: 'Click the first point, then the second. Press Esc to stop.',
+  trend: 'Click the first point, then the second. The line keeps going to the right.',
+  segment: 'Click the first point, then the second. The line stops at both points.',
   horizontal: 'Click the price for your line. Press Esc to stop.',
 };
 
-function Countdown({ closes, interval }: { closes: number; interval: string }) {
-  const [now, setNow] = useState(Date.now);
+function Countdown({ open, interval }: { open: number; interval: IntervalName }) {
+  const [, tick] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, []);
-  const left = Math.max(0, Math.ceil((closes - now) / 1000));
-  const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
-  const days = Math.floor(left / 86_400);
-  const clock = `${two((left % 86_400) / 3600)}:${two((left % 3600) / 60)}:${two(left % 60)}`;
   return (
     <small>
-      {interval} closes in {days > 0 && `${days}d `}
-      {clock}
+      {interval} closes in {clock(untilClose(open, interval, serverTime()))}
     </small>
   );
 }
@@ -155,7 +153,7 @@ export function ChartView() {
         <div className="chart-quote">
           <strong>{quote ? price(quote.last, bar.digits) : ''}</strong>
           {quote && <span className={quote.change < 0 ? 'down' : 'up'}>{percent(quote.change)}</span>}
-          {latest > 0 && <Countdown closes={latest + STEP[interval]} interval={interval} />}
+          {latest > 0 && <Countdown open={latest} interval={interval} />}
         </div>
       </section>
 

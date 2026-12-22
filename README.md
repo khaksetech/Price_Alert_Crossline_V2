@@ -95,6 +95,8 @@ This starts the real server, kills it, moves the price through a line, starts it
 - An alert fires once. Choose "Set alert again" to use the line again.
 - "Clear history" in Alert Logs deletes past hits from the database. Lines and active alerts stay.
 - Moving a line moves its alert too. Only prices after the move count.
+- There are two trend tools. "Trend line" keeps going to the right. "Fixed trend line" stops at both points, and its alert works only until the second point.
+- Binance has no 45-minute candles, so each one is built from three 15-minute candles.
 - Trend lines are straight on a normal price scale, not a log scale.
 - There is no "forgot password" yet.
 - The Vercel wake-up uses Vercel Schedules, which is still in beta. If a deploy complains about it, delete the `schedules` part of `web/vercel.json` and use step 6.

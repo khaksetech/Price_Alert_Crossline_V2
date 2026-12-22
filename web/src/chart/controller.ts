@@ -9,12 +9,15 @@ import {
   type Logical,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { loadBars, loadTick, openStream } from '../binance';
+import { BarBuilder, clock, sourceOf, untilClose } from '../bars';
+import { loadRows, loadTick, openStream } from '../binance';
 import type { Line } from '../line';
+import { serverTime } from '../server';
 import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
 import { distanceTo, handlesOf, LineLayer, shapeOf, type Projection } from './lines';
 
-export type Tool = 'cursor' | 'trend' | 'horizontal';
+/** trend keeps going to the right. segment stops at its second point. */
+export type Tool = 'cursor' | 'trend' | 'segment' | 'horizontal';
 
 export interface ChartColors {
   background: string;
@@ -54,6 +57,7 @@ export class ChartController {
   private readonly layer: LineLayer;
   private readonly stopListening = new AbortController();
   private stopStream: () => void = () => {};
+  private readonly ticker: ReturnType<typeof setInterval>;
   private bars: Bar[] = [];
   private interval: IntervalName = '1h';
   private tick = 0.01;
@@ -84,8 +88,13 @@ export class ChartController {
       priceLineVisible: false,
     });
     this.volume.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
-    this.layer = new LineLayer(this.projection, { handle: '', alert: '', onAlert: '', onLine: '', inks: {} });
+    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', inks: {} });
     this.candles.attachPrimitive(this.layer);
+    this.layer.countdown = () => {
+      const last = this.bars.at(-1);
+      return last ? { price: last.close, text: clock(untilClose(last.time, this.interval, serverTime())) } : null;
+    };
+    this.ticker = setInterval(() => this.layer.refresh(), 1000);
     this.setColors(colors);
 
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -102,6 +111,7 @@ export class ChartController {
   destroy(): void {
     this.load++;
     this.stopStream();
+    clearInterval(this.ticker);
     this.stopListening.abort();
     this.chart.remove();
   }
@@ -117,7 +127,7 @@ export class ChartController {
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
         fontSize: 11,
       },
-      grid: { vertLines: { visible: false }, horzLines: { color: c.grid } },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: c.cross, labelBackgroundColor: c.label },
@@ -143,6 +153,7 @@ export class ChartController {
     this.layer.style = {
       handle: colors.background,
       alert: colors.alert,
+      price: colors.price,
       onAlert: colors.onAlert,
       onLine: colors.onLine,
       inks: colors.inks,
@@ -166,8 +177,9 @@ export class ChartController {
     this.events.onBar(null, this.digits);
     this.events.onLatest(0);
     this.events.onState('loading');
+    const builder = new BarBuilder(interval);
     try {
-      const [bars, tick] = await Promise.all([loadBars(symbol, interval), loadTick(symbol)]);
+      const [bars, tick] = await Promise.all([this.newest(symbol, interval, builder), loadTick(symbol)]);
       if (load !== this.load) return;
       this.tick = tick;
       this.digits = Math.max(0, Math.round(-Math.log10(tick)));
@@ -186,19 +198,27 @@ export class ChartController {
     }
 
     let first = true;
-    this.stopStream = openStream([`${symbol.toLowerCase()}@kline_${interval}`], {
+    this.stopStream = openStream([`${symbol.toLowerCase()}@kline_${sourceOf(interval)}`], {
       onOpen: async () => {
         if (first) return void (first = false);
         // Reconnected: fill in whatever was missed.
-        const bars = await loadBars(symbol, interval).catch(() => []);
+        const bars = await this.newest(symbol, interval, builder).catch(() => []);
         if (load !== this.load || !bars.length) return;
         this.replaceBars([...this.bars.filter((b) => b.time < bars[0].time), ...bars]);
       },
       onMessage: ({ e, k }) => {
         if (load !== this.load || e !== 'kline') return;
-        this.addBar({ time: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v });
+        this.addBar(builder.add({ time: k.t, open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }));
       },
     });
+  }
+
+  private async newest(symbol: string, interval: IntervalName, builder: BarBuilder): Promise<Bar[]> {
+    const source = sourceOf(interval);
+    if (source === interval) return loadRows(symbol, interval);
+    const rows = await loadRows(symbol, source, undefined, 1000);
+    const older = rows.length ? await loadRows(symbol, source, rows[0].time) : [];
+    return builder.build([...older, ...rows]);
   }
 
   private async loadOlder(): Promise<void> {
@@ -207,7 +227,9 @@ export class ChartController {
     const load = this.load;
     const symbol = this.symbol;
     try {
-      const older = await loadBars(symbol, this.interval, this.bars[0].time);
+      const { interval } = this;
+      const rows = await loadRows(symbol, sourceOf(interval), this.bars[0].time);
+      const older = new BarBuilder(interval).build(rows);
       if (load !== this.load) return;
       if (older.length) this.replaceBars([...older, ...this.bars]);
       else this.noOlder = true;
@@ -464,7 +486,7 @@ export class ChartController {
   }
 
   private up(e: PointerEvent): void {
-    if (this.anchor && this.tool === 'trend') {
+    if (this.anchor && this.tool !== 'horizontal') {
       // Press, drag and let go also draws a line, which is easier with a finger.
       const [x, y] = this.position(e);
       const point = this.pointAt(x, y);
@@ -516,7 +538,7 @@ export class ChartController {
     const a = this.anchor!;
     if (point.time === a.time) return null;
     const [l, r] = a.time < point.time ? [a, point] : [point, a];
-    return { kind: 'trend', t1: l.time, p1: l.price, t2: r.time, p2: r.price, extend: true };
+    return { kind: 'trend', t1: l.time, p1: l.price, t2: r.time, p2: r.price, extend: this.tool !== 'segment' };
   }
 
   private preview(point: { time: number; price: number }): void {

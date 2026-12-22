@@ -35,11 +35,12 @@ async function get<T>(name: string, params: Record<string, string>): Promise<T> 
   throw failure;
 }
 
-export async function loadBars(symbol: string, interval: IntervalName, before?: number): Promise<Bar[]> {
+/** Candles exactly as the exchange has them. The newest ones, or the ones before a moment. */
+export async function loadRows(symbol: string, interval: IntervalName, before?: number, limit = before ? 1000 : 700): Promise<Bar[]> {
   const rows = await get<[number, string, string, string, string, string][]>('klines', {
     symbol,
     interval,
-    limit: before ? '1000' : '700',
+    limit: String(limit),
     ...(before && { endTime: String(before - 1) }),
   });
   return rows.map((r) => ({

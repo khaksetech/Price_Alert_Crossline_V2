@@ -36,4 +36,5 @@ export function duration(ms: number): string {
   return `${m}m`;
 }
 
-export const lineName = (kind: 'horizontal' | 'trend') => (kind === 'trend' ? 'Trend line' : 'Horizontal line');
+export const lineName = (kind: 'horizontal' | 'trend', extend = true) =>
+  kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';

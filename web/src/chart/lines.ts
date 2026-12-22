@@ -1,5 +1,5 @@
 import type { ISeriesPrimitive, IPrimitivePaneView, ISeriesPrimitiveAxisView, Time } from 'lightweight-charts';
-import { priceAt, type Line } from '../line';
+import { levelNow, priceAt, type Line } from '../line';
 import type { Drawing } from '../types';
 
 /** Turns times and prices into pixels. The chart controller provides it. */
@@ -14,12 +14,16 @@ export interface Projection {
 export interface LineStyle {
   handle: string;
   alert: string;
+  price: string;
   onAlert: string;
   /** Text on a price label that has the line's own color. */
   onLine: string;
   /** Darker versions of line colors, for a light background. */
   inks: Record<string, string>;
 }
+
+/** Height of a label on the price axis with our font size. */
+const LABEL_HEIGHT = 16;
 
 export type Draft = Line & { color: string };
 
@@ -59,6 +63,8 @@ export class LineLayer implements ISeriesPrimitive<Time> {
   hovered: string | null = null;
   /** Lines the server has not confirmed yet. Their bell is empty. */
   saving: string[] = [];
+  /** Time left in the current candle, shown under the price label. */
+  countdown: () => { price: number; text: string } | null = () => null;
   private requestUpdate: () => void = () => {};
   private labels: ISeriesPrimitiveAxisView[] = [];
   private readonly views: IPrimitivePaneView[];
@@ -87,7 +93,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
 
   updateAllViews(): void {
     const label = (line: Draft): ISeriesPrimitiveAxisView => {
-      const value = priceAt(line, line.kind === 'horizontal' ? 0 : Date.now());
+      const value = levelNow(line);
       return {
         coordinate: () => this.at.y(value) ?? -100,
         text: () => this.at.format(value),
@@ -97,9 +103,18 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     };
     this.labels = this.drawings
       .filter((d) => d.kind === 'horizontal' || d.id === this.selected || d.alert?.status === 'active')
-      .filter((d) => priceAt(d, Date.now()) > 0)
+      .filter((d) => levelNow(d) > 0)
       .map((d) => label(d));
     if (this.draft?.kind === 'horizontal') this.labels.push(label(this.draft));
+    const left = this.countdown();
+    if (left) {
+      this.labels.push({
+        coordinate: () => (this.at.y(left.price) ?? -100) + LABEL_HEIGHT,
+        text: () => left.text,
+        textColor: () => this.style.onAlert,
+        backColor: () => this.style.price,
+      });
+    }
   }
 
   paneViews(): readonly IPrimitivePaneView[] {

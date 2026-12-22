@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { lineName, price, when } from '../format';
-import { priceAt } from '../line';
+import { hasEnded, levelNow } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
 import { COLORS, setState, useStore } from '../store';
 import type { Drawing } from '../types';
@@ -9,10 +9,10 @@ import { Icon } from './icons';
 
 function describe(line: Drawing, digits: number, saving: boolean): string {
   const alert = line.alert;
-  const level = price(priceAt(line, Date.now()), digits);
+  const level = price(levelNow(line), digits);
   const now = line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
   if (alert?.status === 'triggered' && alert.hitAt) return `Hit ${when(alert.hitAt)}`;
-  if (alert?.status === 'expired') return 'The line ended before price reached it';
+  if (hasEnded(line)) return `Ended ${when(line.t2)}. Extend it right to use an alert`;
   if (alert?.status !== 'active') return `${now}, no alert`;
   if (saving) return `${now}, saving the alert`;
   const since = `${now}, watching since ${when(alert.armedAt)}`;
@@ -51,7 +51,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
     <section className="inspector" aria-label="Selected line">
       <span className="line-swatch" style={{ background: line.color }} />
       <div className="inspector-copy">
-        <strong>{lineName(line.kind)}</strong>
+        <strong>{lineName(line.kind, line.extend)}</strong>
         <small>{describe(line, digits, saving)}</small>
       </div>
       <span className="swatches">
@@ -69,7 +69,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
           </button>
         ))}
       </span>
-      {line.kind === 'trend' && (
+      {line.kind === 'trend' && !hasEnded(line) && (
         <button className="icon-button" title="Extend right" aria-label="Extend right" aria-pressed={line.extend} onClick={() => saveDrawing({ ...line, extend: !line.extend })}>
           <Icon name="extend" />
         </button>
@@ -80,6 +80,10 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
       {armed ? (
         <button className="button secondary" onClick={() => removeAlert(line.id)}>
           Turn off alert
+        </button>
+      ) : hasEnded(line) ? (
+        <button className="button" onClick={() => saveDrawing({ ...line, extend: true })}>
+          <Icon name="extend" size={15} /> Extend right
         </button>
       ) : (
         <button className="button" onClick={() => setEditing(true)}>

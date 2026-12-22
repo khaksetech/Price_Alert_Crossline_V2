@@ -1,5 +1,5 @@
 import { lineName, pair, price } from '../format';
-import { priceAt } from '../line';
+import { levelNow } from '../line';
 import { clearEvents, removeDrawing } from '../server';
 import { getState, setState } from '../store';
 import type { Drawing } from '../types';
@@ -11,7 +11,7 @@ export function deleteLine(line: Drawing): void {
   setState({
     confirm: {
       title: 'Delete this line?',
-      text: `${pair(line.symbol)[0]} ${lineName(line.kind).toLowerCase()} at ${price(priceAt(line, Date.now()))}. ${
+      text: `${pair(line.symbol)[0]} ${lineName(line.kind, line.extend).toLowerCase()} at ${price(levelNow(line))}. ${
         watched ? 'Its alert is on and will be deleted too.' : 'You cannot undo this.'
       }`,
       yes: 'Yes, delete',

@@ -1,5 +1,5 @@
 import { lineName, pair, percent, price, when } from '../format';
-import { priceAt } from '../line';
+import { hasEnded, levelNow } from '../line';
 import { useQuote } from '../prices';
 import { hitTitle, lateBy, removeAlert, setAlert } from '../server';
 import { setState, useStore } from '../store';
@@ -48,11 +48,12 @@ const STATUS = {
 
 export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
   const quote = useQuote(line.symbol);
-  const target = priceAt(line, Date.now());
+  const target = levelNow(line);
   const away = quote && Math.abs(target / quote.last - 1) * 100;
   const status = line.alert?.status ?? 'none';
   const [label, look] = STATUS[status];
   const armed = status === 'active';
+  const ended = hasEnded(line) && !armed;
   const saving = useStore((s) => s.saving.includes(line.id));
   return (
     <li className="row">
@@ -60,11 +61,11 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
         <span className="line-swatch" style={{ background: line.color }} />
         <span className="row-copy">
           <strong>
-            {pair(line.symbol)[0]} {lineName(line.kind).toLowerCase()}
+            {pair(line.symbol)[0]} {lineName(line.kind, line.extend).toLowerCase()}
           </strong>
           <small>
             <span className="mono">{price(target)}</span>
-            {away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
+            {ended ? ' (line has ended)' : away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
           </small>
           {!small && armed && <small>{saving ? 'Saving the alert' : `Since ${when(line.alert!.armedAt)}`}</small>}
           {line.alert?.note && <small>{line.alert.note}</small>}
@@ -75,8 +76,9 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
         <button
           className="icon-button"
           aria-pressed={armed}
+          disabled={ended}
           aria-label={armed ? 'Turn off alert' : 'Set alert'}
-          title={armed ? 'Turn off alert' : 'Set alert'}
+          title={ended ? 'This line has ended. Extend it right on the chart first' : armed ? 'Turn off alert' : 'Set alert'}
           onClick={() => (armed ? removeAlert(line.id) : setAlert(line.id, line.alert?.note ?? ''))}
         >
           <Icon name="bell" size={15} />
