@@ -91,6 +91,7 @@ This starts the real server, kills it, moves the price through a line, starts it
 
 - Prices are Binance spot prices. Futures prices are slightly different.
 - An alert fires once. Choose "Set alert again" to use the line again.
+- "Clear history" in Alert Logs deletes past hits from the database. Lines and active alerts stay.
 - Moving a line moves its alert too. Only prices after the move count.
 - Trend lines are straight on a normal price scale, not a log scale.
 - There is no "forgot password" yet.

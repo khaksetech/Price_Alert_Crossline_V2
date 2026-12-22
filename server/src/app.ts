@@ -308,6 +308,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return { ok: true };
   });
 
+  /** Deletes past hits for good. `upTo` protects a hit that arrived after the person last looked. */
+  app.post('/api/events/clear', async (request) => {
+    const userId = who(request);
+    const { upTo } = z.object({ upTo: z.number().int().positive() }).parse(request.body);
+    await db.query('delete from events where user_id = $1 and id <= $2', [userId, upTo]);
+    engine.touch(userId);
+    return { ok: true };
+  });
+
   // --------------------------------------------------------------- telegram
 
   app.post('/api/telegram/link', async (request) => {

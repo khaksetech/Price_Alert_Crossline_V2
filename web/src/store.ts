@@ -11,6 +11,14 @@ export interface Toast {
   event?: HitEvent;
 }
 
+export interface Confirm {
+  title: string;
+  text: string;
+  /** Text of the button that goes ahead. */
+  yes: string;
+  run: () => void;
+}
+
 export type View = 'home' | 'chart' | 'watchlist' | 'lines' | 'logs';
 
 export interface State {
@@ -36,6 +44,8 @@ export interface State {
   server: 'idle' | 'waking' | 'checking' | 'live';
   unsaved: number;
   dialog: 'account' | 'symbols' | 'telegram' | null;
+  /** A question that waits for yes or cancel. */
+  confirm: Confirm | null;
   toasts: Toast[];
 }
 
@@ -71,6 +81,7 @@ let state: State = {
   server: load<string | null>('token', null) ? 'waking' : 'idle',
   unsaved: 0,
   dialog: null,
+  confirm: null,
   toasts: [],
 };
 

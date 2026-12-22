@@ -3,9 +3,10 @@ import { ChartController, type ChartColors, type Tool } from '../chart/controlle
 import { pair, percent, price } from '../format';
 import type { Line } from '../line';
 import { useQuote } from '../prices';
-import { removeDrawing, saveDrawing } from '../server';
+import { saveDrawing } from '../server';
 import { getState, LIGHT_INKS, setState, useStore } from '../store';
 import { INTERVALS, STEP, type Bar } from '../types';
+import { deleteLine } from './confirm';
 import { Icon, type IconName } from './icons';
 import { LineBar } from './LineBar';
 import { needAccount, togglePanel } from './nav';
@@ -129,9 +130,10 @@ export function ChartView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select, dialog')) return;
-      const { selected: id } = getState();
+      const { selected, drawings: all } = getState();
+      const line = all.find((d) => d.id === selected);
       if (e.key === 'Escape') setState({ tool: 'cursor', selected: null });
-      if ((e.key === 'Delete' || e.key === 'Backspace') && id) removeDrawing(id);
+      if ((e.key === 'Delete' || e.key === 'Backspace') && line) deleteLine(line);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

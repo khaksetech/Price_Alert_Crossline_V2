@@ -165,6 +165,9 @@ test('asleep: price touches both kinds of line and comes back, found on waking',
   await until('Telegram messages', async () => messages.length === 2);
   assert.match(messages[0]!.text, /BTCUSDT hit your horizontal line\nPrice: 120\.00/);
 
+  // Give it a moment to note that both were sent. Killed before that, it sends again:
+  // a rare double message is better than a lost one.
+  await wait(500);
   await kill('SIGKILL');
   await wake();
   await api('GET', '/wake');
@@ -231,6 +234,27 @@ test('people cannot read or change each other’s lines', async () => {
   await assert.rejects(api('GET', '/api/everything'), { status: 401 });
   token = mine;
   assert.ok((await api('GET', '/api/everything')).drawings.some((d: any) => d.id === id));
+});
+
+test('clearing history deletes only your own past hits', async () => {
+  const before = await api('GET', '/api/everything');
+  assert.ok(before.events.length > 2);
+  const mine = token;
+  token = (await api('POST', '/api/login', { username: 'other', password: 'long enough' })).token;
+  await api('POST', '/api/events/clear', { upTo: before.events[0].id });
+  token = mine;
+  assert.equal((await api('GET', '/api/everything')).events.length, before.events.length, 'another account clears nothing');
+
+  // A hit that is newer than the last one on screen must survive.
+  await api('POST', '/api/events/clear', { upTo: before.events[1].id });
+  assert.deepEqual((await api('GET', '/api/everything')).events.map((e: any) => e.id), [before.events[0].id]);
+  await api('POST', '/api/events/clear', { upTo: before.events[0].id });
+
+  await kill('SIGKILL');
+  await wake();
+  const later = await api('GET', '/api/everything');
+  assert.equal(later.events.length, 0, 'still gone after a restart');
+  assert.equal(later.drawings.length, before.drawings.length, 'lines stay');
 });
 
 test('asleep for 20 days: the exact second is still found', async () => {

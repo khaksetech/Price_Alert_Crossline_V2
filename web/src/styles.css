@@ -21,6 +21,7 @@
   --live-text: #79e3b6;
   --bad: #ff6b78;
   --bad-text: #ff8993;
+  --delete: #c2323f;
   --warn: #ffd08a;
   --toast: #2a2517;
   --toast-text: #f0d181;
@@ -1135,6 +1136,27 @@ dialog::backdrop {
   to {
     transform: rotate(360deg);
   }
+}
+
+dialog.confirm {
+  width: min(380px, calc(100vw - 24px));
+}
+.confirm-actions {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 4px;
+}
+.confirm-actions .button {
+  min-height: 42px;
+}
+.button.delete {
+  background: var(--delete);
+  color: #ffffff;
+}
+.button.clear {
+  color: var(--bad-text);
 }
 
 /* ---------------------------------------------------------------- messages */

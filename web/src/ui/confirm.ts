@@ -1,0 +1,43 @@
+import { lineName, pair, price } from '../format';
+import { priceAt } from '../line';
+import { clearEvents, removeDrawing } from '../server';
+import { getState, setState } from '../store';
+import type { Drawing } from '../types';
+
+/** Everything that deletes goes through here, so nothing disappears by accident. */
+
+export function deleteLine(line: Drawing): void {
+  const watched = line.alert?.status === 'active';
+  setState({
+    confirm: {
+      title: 'Delete this line?',
+      text: `${pair(line.symbol)[0]} ${lineName(line.kind).toLowerCase()} at ${price(priceAt(line, Date.now()))}. ${
+        watched ? 'Its alert is on and will be deleted too.' : 'You cannot undo this.'
+      }`,
+      yes: 'Yes, delete',
+      run: () => removeDrawing(line.id),
+    },
+  });
+}
+
+export function removeCoin(symbol: string): void {
+  setState({
+    confirm: {
+      title: `Remove ${pair(symbol)[0]}?`,
+      text: 'It leaves your watchlist. Your lines and alerts on this coin stay.',
+      yes: 'Yes, remove',
+      run: () => setState({ watchlist: getState().watchlist.filter((s) => s !== symbol) }),
+    },
+  });
+}
+
+export function clearHistory(): void {
+  setState({
+    confirm: {
+      title: 'Clear alert history?',
+      text: 'All past hits are deleted from the database for good. Your lines and active alerts stay.',
+      yes: 'Yes, clear',
+      run: clearEvents,
+    },
+  });
+}

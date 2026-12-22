@@ -1,9 +1,10 @@
 import { lineName, pair, percent, price, when } from '../format';
 import { priceAt } from '../line';
 import { useQuote } from '../prices';
-import { hitTitle, lateBy, removeAlert, removeDrawing, setAlert } from '../server';
-import { getState, setState, useStore } from '../store';
+import { hitTitle, lateBy, removeAlert, setAlert } from '../server';
+import { setState, useStore } from '../store';
 import type { Drawing, HitEvent } from '../types';
+import { deleteLine, removeCoin } from './confirm';
 import { Icon } from './icons';
 import { openCoin, openHit, openLine } from './nav';
 
@@ -30,7 +31,7 @@ export function CoinRow({ symbol }: { symbol: string }) {
         className="row-remove"
         aria-label={`Remove ${base} from the watchlist`}
         title="Remove"
-        onClick={() => setState({ watchlist: getState().watchlist.filter((s) => s !== symbol) })}
+        onClick={() => removeCoin(symbol)}
       >
         <Icon name="close" size={13} />
       </button>
@@ -79,7 +80,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
           <Icon name="bell" size={15} />
         </button>
         {!small && (
-          <button className="icon-button danger" aria-label="Delete line" title="Delete line" onClick={() => removeDrawing(line.id)}>
+          <button className="icon-button danger" aria-label="Delete line" title="Delete line" onClick={() => deleteLine(line)}>
             <Icon name="trash" size={15} />
           </button>
         )}

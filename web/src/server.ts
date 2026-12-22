@@ -239,6 +239,13 @@ export function markSeen(): void {
   send({ method: 'POST', path: '/api/events/seen', body: { upTo: events[0].id } });
 }
 
+export function clearEvents(): void {
+  const newest = getState().events[0];
+  if (!newest) return;
+  setState({ events: [], toasts: getState().toasts.filter((t) => !t.event) });
+  send({ method: 'POST', path: '/api/events/clear', body: { upTo: newest.id } });
+}
+
 // ----------------------------------------------------------------- telegram
 
 export const telegramLink = () => patient<{ url: string }>('POST', '/api/telegram/link').then((r) => r.url);

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { lineName, price, when } from '../format';
 import { priceAt } from '../line';
-import { removeAlert, removeDrawing, saveDrawing, setAlert } from '../server';
+import { removeAlert, saveDrawing, setAlert } from '../server';
 import { COLORS, setState } from '../store';
 import type { Drawing } from '../types';
+import { deleteLine } from './confirm';
 import { Icon } from './icons';
 
 function describe(line: Drawing, digits: number): string {
@@ -70,7 +71,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
           <Icon name="extend" />
         </button>
       )}
-      <button className="icon-button danger" title="Delete line" aria-label="Delete line" onClick={() => removeDrawing(line.id)}>
+      <button className="icon-button danger" title="Delete line" aria-label="Delete line" onClick={() => deleteLine(line)}>
         <Icon name="trash" />
       </button>
       {armed ? (

@@ -1,4 +1,5 @@
 import { setState, useStore } from '../store';
+import { clearHistory } from './confirm';
 import { Icon, type IconName } from './icons';
 import { go } from './nav';
 import { CoinRow, Empty, HitRow, LineRow, SignInFirst } from './rows';
@@ -182,6 +183,11 @@ export function Logs() {
           </h2>
           <p>Choose one to see the moment on the chart.</p>
         </div>
+        {events.length > 0 && (
+          <button className="button secondary clear" onClick={clearHistory}>
+            <Icon name="trash" size={15} /> Clear history
+          </button>
+        )}
       </div>
       {events.length ? (
         <ul className="row-list">

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { loadTickers, type Ticker } from '../binance';
 import { pair, percent, price } from '../format';
 import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegramStop } from '../server';
-import { getState, setState, useStore } from '../store';
+import { getState, setState, useStore, type Confirm } from '../store';
+import { removeCoin } from './confirm';
 import { BrandMark, Icon } from './icons';
 import { openCoin } from './nav';
 
@@ -152,7 +153,7 @@ function Symbols() {
     .slice(0, 60);
 
   const toggle = (symbol: string) =>
-    setState({ watchlist: watchlist.includes(symbol) ? watchlist.filter((s) => s !== symbol) : [...watchlist, symbol] });
+    watchlist.includes(symbol) ? removeCoin(symbol) : setState({ watchlist: [...watchlist, symbol] });
 
   return (
     <Dialog title="Choose a coin">
@@ -248,7 +249,58 @@ function TelegramDialog() {
   );
 }
 
+/** Yes or cancel. Cancel has the focus, so pressing Enter by accident deletes nothing. */
+function ConfirmBox({ title, text, yes, run }: Confirm) {
+  const box = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    box.current?.showModal();
+    cancel.current?.focus();
+  }, []);
+  const shut = () => box.current?.close();
+  return (
+    <dialog
+      ref={box}
+      className="confirm"
+      role="alertdialog"
+      aria-label={title}
+      aria-describedby="confirm-text"
+      onClose={() => setState({ confirm: null })}
+      onClick={(e) => e.target === box.current && shut()}
+    >
+      <div className="dialog-body">
+        <h2>{title}</h2>
+        <p id="confirm-text">{text}</p>
+        <div className="confirm-actions">
+          <button ref={cancel} className="button secondary" onClick={shut}>
+            Cancel
+          </button>
+          <button
+            className="button delete"
+            onClick={() => {
+              run();
+              shut();
+            }}
+          >
+            {yes}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 export function Dialogs() {
+  const confirm = useStore((s) => s.confirm);
+  return (
+    <>
+      <OpenDialog />
+      {confirm && <ConfirmBox {...confirm} />}
+    </>
+  );
+}
+
+function OpenDialog() {
   const dialog = useStore((s) => s.dialog);
   if (dialog === 'account') return <Account />;
   if (dialog === 'symbols') return <Symbols />;
