@@ -78,6 +78,7 @@ export class ChartController {
   private noOlder = false;
   private tool: Tool = 'cursor';
   private magnet = false;
+  private locked = false;
   private color = '#78b7ff';
   private anchor: { time: number; price: number; x: number; y: number } | null = null;
   private grip: Grip | null = null;
@@ -387,6 +388,13 @@ export class ChartController {
     this.magnet = on;
   }
 
+  /** Locked lines can still be selected, but a drag scrolls the chart instead of moving them. */
+  setLocked(on: boolean): void {
+    this.locked = on;
+    this.layer.locked = on;
+    this.layer.refresh();
+  }
+
   setColor(color: string): void {
     this.color = color;
   }
@@ -484,7 +492,7 @@ export class ChartController {
       return;
     }
     const found = this.find(x, y, e.pointerType === 'touch' ? 16 : 7);
-    if (found) {
+    if (found && !this.locked) {
       const { drawing, part } = found;
       this.grip = { id: drawing.id, start: { ...drawing }, part, x, y, moved: false };
     }
@@ -501,7 +509,7 @@ export class ChartController {
     }
     if (e.pointerType === 'touch' || e.buttons) return;
     const found = this.inside(e) ? this.find(x, y, 7) : null;
-    this.setCursor(found ? (found.part === 'all' ? 'move' : 'grab') : '');
+    this.setCursor(!found ? '' : this.locked ? 'pointer' : found.part === 'all' ? 'move' : 'grab');
     if ((found?.drawing.id ?? null) !== this.layer.hovered) {
       this.layer.hovered = found?.drawing.id ?? null;
       this.layer.refresh();

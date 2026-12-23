@@ -30,6 +30,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   const armed = line.alert?.status === 'active';
   useStore((s) => s.blind); // describe() mentions it
   const saving = useStore((s) => s.saving.includes(line.id));
+  const locked = useStore((s) => s.locked);
 
   if (editing && !armed) {
     return (
@@ -56,7 +57,10 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
     <section className="inspector" aria-label="Selected line">
       <span className="line-swatch" style={{ background: line.color }} />
       <div className="inspector-copy">
-        <strong>{isPriceAlert(line) ? 'Price alert' : lineName(line.kind, line.extend)}</strong>
+        <strong>
+          {isPriceAlert(line) ? 'Price alert' : lineName(line.kind, line.extend)}
+          {locked && ' (locked)'}
+        </strong>
         <small>{describe(line, digits, saving)}</small>
       </div>
       <span className="swatches" hidden={isPriceAlert(line)}>

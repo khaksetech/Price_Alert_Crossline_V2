@@ -1,5 +1,6 @@
 import { isPriceAlert } from '../format';
 import { setState, useStore } from '../store';
+import type { Drawing } from '../types';
 import { clearHistory } from './confirm';
 import { Icon, type IconName } from './icons';
 import { blindText, SERVER_TEXT } from './Sidebar';
@@ -130,46 +131,65 @@ export function Watchlist() {
   );
 }
 
+function LineList({ title, about, lines }: { title: string; about?: string; lines: Drawing[] }) {
+  return (
+    <section className="content-card">
+      <div className="section-heading">
+        <div>
+          <h2>
+            {title} <span className="count">{lines.length}</span>
+          </h2>
+          {about && <p>{about}</p>}
+        </div>
+      </div>
+      <ul className="row-list">
+        {lines.map((d) => (
+          <LineRow key={d.id} line={d} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Lines() {
   const all = useStore((s) => s.drawings);
-  const drawings = all.filter((d) => !isPriceAlert(d));
   const signedIn = useStore((s) => s.signedIn);
-  const active = drawings.filter((d) => d.alert?.status === 'active');
-  const rest = drawings.filter((d) => d.alert?.status !== 'active').reverse();
+  const tab = useStore((s) => s.linesTab);
   if (!signedIn) return <SignInFirst />;
+  const lines = all.filter((d) => !isPriceAlert(d)).reverse();
+  const withAlert = lines.filter((d) => d.alert);
+  const watching = withAlert.filter((d) => d.alert?.status === 'active');
+  const finished = withAlert.filter((d) => d.alert?.status !== 'active');
+  const tabs = [
+    { id: 'all', label: 'All lines', count: lines.length },
+    { id: 'alerts', label: 'Lines with alerts', count: withAlert.length },
+  ] as const;
+  const toChart = { action: 'Open chart', onAction: () => go('chart') };
   return (
     <div className="page-stack">
-      <section className="content-card">
-        <div className="section-heading">
-          <div>
-            <h2>
-              Watching now <span className="count">{active.length}</span>
-            </h2>
-            <p>Each alert fires once. Press the bell to use the line again.</p>
-          </div>
-        </div>
-        {active.length ? (
-          <ul className="row-list">
-            {active.map((d) => (
-              <LineRow key={d.id} line={d} />
-            ))}
-          </ul>
+      <div className="segmented page-tabs" role="group" aria-label="Which lines to show">
+        {tabs.map((t) => (
+          <button key={t.id} aria-pressed={tab === t.id} onClick={() => setState({ linesTab: t.id })}>
+            {t.label} <b>{t.count}</b>
+          </button>
+        ))}
+      </div>
+      {tab === 'all' ? (
+        lines.length ? (
+          <LineList title="All lines" about="Every line you drew, newest first. Press a bell to set an alert." lines={lines} />
         ) : (
-          <Empty title="No line is watched" text="Draw a line on the chart, then set its alert." action="Open chart" onAction={() => go('chart')} />
-        )}
-      </section>
-      {rest.length > 0 && (
+          <section className="content-card">
+            <Empty title="No lines yet" text="Lines you draw on the chart appear here." {...toChart} />
+          </section>
+        )
+      ) : withAlert.length ? (
+        <>
+          {watching.length > 0 && <LineList title="Watching now" about="Each alert fires once." lines={watching} />}
+          {finished.length > 0 && <LineList title="Finished" about="The alert fired, or the line ended. Press the bell to use the line again." lines={finished} />}
+        </>
+      ) : (
         <section className="content-card">
-          <div className="section-heading">
-            <h2>
-              Other lines <span className="count">{rest.length}</span>
-            </h2>
-          </div>
-          <ul className="row-list">
-            {rest.map((d) => (
-              <LineRow key={d.id} line={d} />
-            ))}
-          </ul>
+          <Empty title="No line has an alert" text="Select a line on the chart, then choose “Set alert”." {...toChart} />
         </section>
       )}
     </div>

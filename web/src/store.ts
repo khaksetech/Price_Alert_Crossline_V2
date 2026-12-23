@@ -30,6 +30,10 @@ export interface State {
   interval: IntervalName;
   tool: Tool;
   magnet: boolean;
+  /** Lines can be selected but not dragged. */
+  locked: boolean;
+  /** The open tab on the Chart Lines page. */
+  linesTab: 'all' | 'alerts';
   theme: 'dark' | 'light';
   color: string;
   panel: 'watchlist' | 'alerts' | null;
@@ -81,6 +85,8 @@ let state: State = {
   interval: load<IntervalName>('interval', '1h'),
   tool: 'cursor',
   magnet: load('magnet', false),
+  locked: load('locked', false),
+  linesTab: load<'all' | 'alerts'>('linesTab', 'all'),
   theme: load<'dark' | 'light'>('theme', 'dark'),
   color: COLORS.includes(savedColor) ? savedColor : COLORS[0],
   panel: wide ? 'watchlist' : null,
@@ -102,7 +108,7 @@ let state: State = {
   toasts: [],
 };
 
-const REMEMBER = ['symbol', 'interval', 'magnet', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
+const REMEMBER = ['symbol', 'interval', 'magnet', 'locked', 'linesTab', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
 const listeners = new Set<() => void>();
 
 export const getState = () => state;

@@ -559,6 +559,14 @@ input:focus {
   display: grid;
   gap: 16px;
 }
+.page-tabs button {
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  font-size: 14px;
+}
 .content-card,
 .chart-card,
 .chart-header,
@@ -986,6 +994,9 @@ input:focus {
 }
 .chart-box[data-cursor='move'] * {
   cursor: move !important;
+}
+.chart-box[data-cursor='pointer'] * {
+  cursor: pointer !important;
 }
 .chart-box[data-cursor='grab'] * {
   cursor: grab !important;

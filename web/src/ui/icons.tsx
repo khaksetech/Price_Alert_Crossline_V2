@@ -12,6 +12,8 @@ const paths = {
   trend: 'M6.5 17.5l11-11M6.5 19a2 2 0 1 1-4 0a2 2 0 1 1 4 0M21.5 5a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
   horizontal: 'M3 12h6M15 12h6M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
   magnet: 'M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4zM5 8h4M15 8h4',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2',
+  unlock: 'M6 11h12v9H6zM8.5 11V7a3.5 3.5 0 0 1 6.8-1.2M12 14.5v2',
   panel: 'M4 5h16v14H4zM14.5 5v14',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   extend: 'M5 17L19 7M19 7h-5M19 7v5M6.5 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
