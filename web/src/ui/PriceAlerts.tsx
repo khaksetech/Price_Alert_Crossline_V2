@@ -3,13 +3,12 @@ import { coinName, isPriceAlert, pair, price as show } from '../format';
 import { useQuote } from '../prices';
 import { saveDrawing, setAlert } from '../server';
 import { ALERT_COLORS, setState, useStore } from '../store';
-import type { Drawing } from '../types';
 import { Icon } from './icons';
 import { Empty, LineRow, SignInFirst } from './rows';
 
 type Way = 'above' | 'below';
 
-function NewAlert() {
+function NewAlert({ onSet }: { onSet: () => void }) {
   const chartCoin = useStore((s) => s.symbol);
   const symbol = useStore((s) => s.priceCoin) ?? chartCoin;
   const quote = useQuote(symbol);
@@ -43,6 +42,7 @@ function NewAlert() {
       alert: null,
     });
     setAlert(id, note.trim());
+    onSet();
     setTyped('');
     setNote('');
     setChosen(null);
@@ -115,40 +115,45 @@ function NewAlert() {
   );
 }
 
-function Group({ title, about, lines }: { title: string; about?: string; lines: Drawing[] }) {
-  if (!lines.length) return null;
-  return (
-    <div className="row-group">
-      <h3>
-        {title} <span className="count">{lines.length}</span>
-      </h3>
-      {about && <p>{about}</p>}
-      <ul className="row-list">
-        {lines.map((d) => (
-          <LineRow key={d.id} line={d} />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function PriceAlerts() {
   const signedIn = useStore((s) => s.signedIn);
   const drawings = useStore((s) => s.drawings);
+  const [tab, setTab] = useState<'watching' | 'finished'>('watching');
   if (!signedIn) return <SignInFirst />;
   const mine = drawings.filter(isPriceAlert).reverse();
-  const active = mine.filter((d) => d.alert?.status === 'active');
-  const rest = mine.filter((d) => d.alert?.status !== 'active');
+  const watching = mine.filter((d) => d.alert?.status === 'active');
+  const finished = mine.filter((d) => d.alert?.status !== 'active');
+  const tabs = [
+    { id: 'watching', label: 'Watching now', lines: watching },
+    { id: 'finished', label: 'Finished', lines: finished },
+  ] as const;
+  const lines = tab === 'watching' ? watching : finished;
   return (
     <div className="page-stack">
-      <NewAlert />
+      <NewAlert onSet={() => setTab('watching')} />
       <section className="content-card">
         <div className="section-heading">
           <h2>Your price alerts</h2>
         </div>
-        {mine.length === 0 && <Empty title="No price alerts yet" text="Type a price above and choose “Set alert”." />}
-        <Group title="Watching now" lines={active} />
-        <Group title="Finished or off" about="Press the bell to use one again." lines={rest} />
+        <div className="segmented page-tabs" role="group" aria-label="Which price alerts to show">
+          {tabs.map((t) => (
+            <button key={t.id} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+              {t.label} <b>{t.lines.length}</b>
+            </button>
+          ))}
+        </div>
+        {tab === 'finished' && lines.length > 0 && <p className="tab-note">These fired or are turned off. Press the bell to use one again.</p>}
+        {lines.length > 0 ? (
+          <ul className="row-list">
+            {lines.map((d) => (
+              <LineRow key={d.id} line={d} />
+            ))}
+          </ul>
+        ) : tab === 'watching' ? (
+          <Empty title="No price alert is on" text="Type a price above and choose “Set alert”." />
+        ) : (
+          <Empty title="Nothing finished yet" text="Alerts move here after they fire or when you turn them off." />
+        )}
       </section>
     </div>
   );
