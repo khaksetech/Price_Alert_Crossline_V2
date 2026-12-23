@@ -591,6 +591,22 @@ input:focus {
   color: var(--muted);
   font-size: 13px;
 }
+.row-group + .row-group {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+}
+.row-group h3 {
+  font-size: 14.5px;
+}
+.row-group > p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.row-group .row-list {
+  margin-top: 12px;
+}
 .hero-card {
   position: relative;
   display: flex;
@@ -1213,8 +1229,8 @@ dialog::backdrop {
   height: 46dvh;
   overflow-y: auto;
 }
-.results .row .button {
-  width: 72px;
+.star[aria-pressed='true'] svg {
+  fill: currentColor;
 }
 .spinner {
   width: 14px;

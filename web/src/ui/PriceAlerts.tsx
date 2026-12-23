@@ -3,6 +3,7 @@ import { coinName, isPriceAlert, pair, price as show } from '../format';
 import { useQuote } from '../prices';
 import { saveDrawing, setAlert } from '../server';
 import { ALERT_COLORS, setState, useStore } from '../store';
+import type { Drawing } from '../types';
 import { Icon } from './icons';
 import { Empty, LineRow, SignInFirst } from './rows';
 
@@ -114,6 +115,23 @@ function NewAlert() {
   );
 }
 
+function Group({ title, about, lines }: { title: string; about?: string; lines: Drawing[] }) {
+  if (!lines.length) return null;
+  return (
+    <div className="row-group">
+      <h3>
+        {title} <span className="count">{lines.length}</span>
+      </h3>
+      {about && <p>{about}</p>}
+      <ul className="row-list">
+        {lines.map((d) => (
+          <LineRow key={d.id} line={d} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function PriceAlerts() {
   const signedIn = useStore((s) => s.signedIn);
   const drawings = useStore((s) => s.drawings);
@@ -126,37 +144,12 @@ export function PriceAlerts() {
       <NewAlert />
       <section className="content-card">
         <div className="section-heading">
-          <h2>
-            Watching now <span className="count">{active.length}</span>
-          </h2>
+          <h2>Your price alerts</h2>
         </div>
-        {active.length ? (
-          <ul className="row-list">
-            {active.map((d) => (
-              <LineRow key={d.id} line={d} />
-            ))}
-          </ul>
-        ) : (
-          <Empty title="No price alert is on" text="Type a price above and choose “Set alert”." />
-        )}
+        {mine.length === 0 && <Empty title="No price alerts yet" text="Type a price above and choose “Set alert”." />}
+        <Group title="Watching now" lines={active} />
+        <Group title="Finished or off" about="Press the bell to use one again." lines={rest} />
       </section>
-      {rest.length > 0 && (
-        <section className="content-card">
-          <div className="section-heading">
-            <div>
-              <h2>
-                Finished or off <span className="count">{rest.length}</span>
-              </h2>
-              <p>Press the bell to use one again.</p>
-            </div>
-          </div>
-          <ul className="row-list">
-            {rest.map((d) => (
-              <LineRow key={d.id} line={d} />
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

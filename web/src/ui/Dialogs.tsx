@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { loadCoins, type Ticker } from '../binance';
-import { pair, percent, price, sideOf, type Side } from '../format';
+import { coinName, pair, percent, price, sideOf, type Side } from '../format';
 import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegramStop } from '../server';
 import { getState, setState, useStore, type Confirm } from '../store';
 import { removeCoin } from './confirm';
@@ -193,8 +193,14 @@ function Symbols() {
                   <small className={t.change < 0 ? 'down' : 'up'}>{percent(t.change)}</small>
                 </span>
               </button>
-              <button className="button secondary small" onClick={() => toggle(t.symbol)} aria-label={`${added ? 'Remove' : 'Add'} ${t.symbol}`}>
-                {added ? 'Remove' : 'Add'}
+              <button
+                className="icon-button star"
+                onClick={() => toggle(t.symbol)}
+                aria-pressed={added}
+                aria-label={`${coinName(t.symbol)} in watchlist`}
+                title={added ? 'Remove from watchlist' : 'Add to watchlist'}
+              >
+                <Icon name="star" size={18} />
               </button>
             </li>
           );
