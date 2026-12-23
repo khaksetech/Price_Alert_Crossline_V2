@@ -49,7 +49,7 @@ function Account() {
       <Dialog title={user?.username ?? 'Account'}>
         <p>Your lines and alerts are saved to this account. Sign in on another device to see them there.</p>
         <button
-          className="button secondary"
+          className="button delete at-end"
           onClick={() => {
             leave();
             close();
@@ -235,7 +235,7 @@ function TelegramDialog() {
     return (
       <Dialog title="Telegram is on">
         <p>You get a Telegram message each time price hits a line with an alert, even when this page is closed.</p>
-        <button className="button secondary" onClick={() => telegramStop().catch(() => {})}>
+        <button className="button delete at-end" onClick={() => telegramStop().catch(() => {})}>
           Stop Telegram messages
         </button>
       </Dialog>

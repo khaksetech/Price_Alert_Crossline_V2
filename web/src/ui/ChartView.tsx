@@ -49,8 +49,6 @@ const HELP: Record<Tool, string> = {
   horizontal: 'Click the price for your line. Press Esc to stop.',
 };
 
-const LOCKED = 'All lines are locked, so they can’t move by mistake. Press the lock to move them again.';
-
 function Countdown({ open, interval }: { open: number; interval: IntervalName }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -88,7 +86,6 @@ export function ChartView() {
   const interval = useStore((s) => s.interval);
   const tool = useStore((s) => s.tool);
   const magnet = useStore((s) => s.magnet);
-  const locked = useStore((s) => s.locked);
   const theme = useStore((s) => s.theme);
   const color = useStore((s) => s.color);
   const drawings = useStore((s) => s.drawings);
@@ -118,7 +115,6 @@ export function ChartView() {
   useEffect(() => chart?.setSymbol(symbol, interval), [chart, symbol, interval]);
   useEffect(() => chart?.setTool(tool), [chart, tool]);
   useEffect(() => chart?.setMagnet(magnet), [chart, magnet]);
-  useEffect(() => chart?.setLocked(locked), [chart, locked]);
   useEffect(() => chart?.setColor(color), [chart, color]);
   useEffect(() => chart?.setColors(readColors()), [chart, theme]);
   useEffect(
@@ -195,14 +191,6 @@ export function ChartView() {
               <Icon name="magnet" />
             </button>
             <button
-              title={locked ? 'Unlock all lines' : 'Lock all lines'}
-              aria-label="Lock all lines"
-              aria-pressed={locked}
-              onClick={() => setState({ locked: !locked })}
-            >
-              <Icon name={locked ? 'lock' : 'unlock'} />
-            </button>
-            <button
               className="panel-toggle"
               title="Side panel"
               aria-label="Side panel"
@@ -253,7 +241,7 @@ export function ChartView() {
           {line && tool === 'cursor' ? (
             <LineBar key={line.id} line={line} digits={bar.digits} />
           ) : (
-            <p className={tool === 'cursor' ? '' : 'drawing'}>{tool === 'cursor' && locked ? LOCKED : HELP[tool]}</p>
+            <p className={tool === 'cursor' ? '' : 'drawing'}>{HELP[tool]}</p>
           )}
         </footer>
       </section>

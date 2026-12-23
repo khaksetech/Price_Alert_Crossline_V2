@@ -347,6 +347,26 @@ test('moving a line moves its alert, and old prices do not count', async () => {
   assert.equal((await until('hit', eventFor(id))).hitAt, next * 1000);
 });
 
+test('locking a line is saved and leaves its alert alone', async () => {
+  exchange.price = () => 100;
+  await wait(2500); // let the last test's price jump pass
+  const line = { symbol: 'BTCUSDT', kind: 'horizontal', t1: 0, p1: 150, t2: 0, p2: 150, extend: true, color: '#3366cc' };
+  const id = await draw(line);
+  const find = async () => (await api('GET', '/api/everything')).drawings.find((d: any) => d.id === id);
+  const before = await find();
+  assert.equal(before.locked, false);
+  await wait(1200);
+  await api('PUT', `/api/drawings/${id}`, { ...line, locked: true });
+  assert.deepEqual(await find(), { ...before, locked: true }, 'same alert, same start time');
+  await api('PUT', `/api/drawings/${id}`, { ...line, color: '#112233' });
+  assert.equal((await find()).locked, true, 'a change that says nothing about the lock keeps it');
+  const next = nowSecond() + 1;
+  exchange.price = (s) => (s === next ? 151 : 100);
+  assert.equal((await until('hit', eventFor(id))).hitAt, next * 1000);
+  await api('PUT', `/api/drawings/${id}`, { ...line, locked: false });
+  assert.equal((await find()).locked, false);
+});
+
 test('people cannot read or change each other’s lines', async () => {
   const id = await draw({ p1: 900, p2: 900 });
   const mine = token;

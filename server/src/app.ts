@@ -40,6 +40,8 @@ const DrawingBody = z.object({
   p2: Price,
   extend: z.boolean(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  /** Locked lines can't be dragged. Left out: keep what is saved. */
+  locked: z.boolean().optional(),
   at: Time.optional(),
 });
 
@@ -178,7 +180,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const [users, drawings, events] = await Promise.all([
       db.query('select username, telegram_chat from users where id = $1', [userId]),
       db.query(
-        `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color,
+        `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color, d.locked,
                 a.status, a.note, a.armed_at, a.hit_at
            from drawings d left join alerts a on a.drawing_id = d.id
           where d.user_id = $1 order by d.created_at`,
@@ -230,11 +232,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (count!.n >= MAX_DRAWINGS) throw new Refusal(400, `You can keep up to ${MAX_DRAWINGS} lines`);
       }
       await query(
-        `insert into drawings (id, user_id, symbol, kind, t1, p1, t2, p2, extend, color, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        `insert into drawings (id, user_id, symbol, kind, t1, p1, t2, p2, extend, color, created_at, locked)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::boolean, false))
          on conflict (id) do update set t1 = excluded.t1, p1 = excluded.p1, t2 = excluded.t2,
-           p2 = excluded.p2, extend = excluded.extend, color = excluded.color`,
-        [id, userId, body.symbol, body.kind, body.t1, body.p1, body.t2, body.p2, body.extend, body.color, Date.now()],
+           p2 = excluded.p2, extend = excluded.extend, color = excluded.color,
+           locked = coalesce($12::boolean, drawings.locked)`,
+        [id, userId, body.symbol, body.kind, body.t1, body.p1, body.t2, body.p2, body.extend, body.color, Date.now(), body.locked ?? null],
       );
       const moved =
         old && (['t1', 'p1', 't2', 'p2', 'extend'] as const).some((key) => old[key] !== body[key]);

@@ -63,6 +63,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
         <span className="row-copy">
           <strong>
             {coinName(line.symbol)} {lineName(line.kind, line.extend).toLowerCase()} {isPriceAlert(line) && price(target)}
+            {line.locked && <Icon name="lock" size={13} />}
           </strong>
           <small>
             {isPriceAlert(line) ? quote && `${price(quote.last)} now` : <span className="mono">{price(target)}</span>}

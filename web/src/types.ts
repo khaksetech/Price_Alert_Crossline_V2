@@ -11,6 +11,8 @@ export interface Drawing extends Line {
   id: string;
   symbol: string;
   color: string;
+  /** A locked line can't be dragged. */
+  locked?: boolean;
   alert: AlertInfo | null;
 }
 

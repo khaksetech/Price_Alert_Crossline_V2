@@ -748,6 +748,11 @@ input:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.row-copy strong svg {
+  margin-left: 4px;
+  color: var(--accent);
+  vertical-align: -2px;
+}
 .row-copy small {
   overflow-wrap: anywhere;
 }
@@ -1242,6 +1247,9 @@ dialog.confirm {
   background: var(--delete);
   color: #ffffff;
 }
+.button.at-end {
+  align-self: flex-end;
+}
 .button.clear {
   color: var(--bad-text);
 }
@@ -1492,8 +1500,8 @@ dialog.confirm {
   }
 }
 
-@media (max-width: 374px) {
-  .swatches {
+@media (max-width: 480px) {
+  .swatches button[aria-pressed='false'] {
     display: none;
   }
 }

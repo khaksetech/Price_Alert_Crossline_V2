@@ -30,6 +30,7 @@ create table if not exists drawings (
   color text not null,
   created_at bigint not null
 );
+alter table drawings add column if not exists locked boolean not null default false;
 create index if not exists drawings_user on drawings(user_id);
 create table if not exists alerts (
   drawing_id text primary key references drawings(id) on delete cascade,

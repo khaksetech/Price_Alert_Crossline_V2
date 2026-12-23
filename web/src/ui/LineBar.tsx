@@ -30,7 +30,6 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   const armed = line.alert?.status === 'active';
   useStore((s) => s.blind); // describe() mentions it
   const saving = useStore((s) => s.saving.includes(line.id));
-  const locked = useStore((s) => s.locked);
 
   if (editing && !armed) {
     return (
@@ -59,7 +58,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
       <div className="inspector-copy">
         <strong>
           {isPriceAlert(line) ? 'Price alert' : lineName(line.kind, line.extend)}
-          {locked && ' (locked)'}
+          {line.locked && ' (locked)'}
         </strong>
         <small>{describe(line, digits, saving)}</small>
       </div>
@@ -70,19 +69,31 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
             aria-label={`Line color ${color}`}
             aria-pressed={line.color === color}
             onClick={() => {
-              saveDrawing({ ...line, color });
-              setState({ color });
+              // Phones have room for one dot only, so there a tap goes to the next color.
+              const single = matchMedia('(max-width: 480px)').matches;
+              const next = single ? COLORS[(COLORS.indexOf(color) + 1) % COLORS.length] : color;
+              saveDrawing({ ...line, color: next });
+              setState({ color: next });
             }}
           >
             <i style={{ background: color }} />
           </button>
         ))}
       </span>
-      {line.kind === 'trend' && !hasEnded(line) && (
+      {line.kind === 'trend' && !hasEnded(line) && !line.locked && (
         <button className="icon-button" title="Extend right" aria-label="Extend right" aria-pressed={line.extend} onClick={() => saveDrawing({ ...line, extend: !line.extend })}>
           <Icon name="extend" />
         </button>
       )}
+      <button
+        className="icon-button"
+        title={line.locked ? 'Unlock this line' : 'Lock this line'}
+        aria-label="Lock this line"
+        aria-pressed={line.locked ?? false}
+        onClick={() => saveDrawing({ ...line, locked: !line.locked })}
+      >
+        <Icon name={line.locked ? 'lock' : 'unlock'} />
+      </button>
       <button className="icon-button danger" title="Delete line" aria-label="Delete line" onClick={() => deleteLine(line)}>
         <Icon name="trash" />
       </button>

@@ -61,8 +61,6 @@ export class LineLayer implements ISeriesPrimitive<Time> {
   draft: Draft | null = null;
   selected: string | null = null;
   hovered: string | null = null;
-  /** Locked lines have no drag handles. */
-  locked = false;
   /** Lines the server has not confirmed yet. Their bell is empty. */
   saving: string[] = [];
   /** Time left in the current candle, shown under the price label. */
@@ -151,7 +149,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
 
     if (saved?.alert?.status === 'triggered' && saved.alert.hitAt) this.drawHit(ctx, saved, saved.alert.hitAt);
     if (saved?.alert?.status === 'active') this.drawBell(ctx, shape, this.saving.includes(saved.id));
-    if (strong && !(saved && this.locked)) this.drawHandles(ctx, line);
+    if (strong && !saved?.locked) this.drawHandles(ctx, line);
     ctx.restore();
   }
 
