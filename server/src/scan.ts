@@ -1,4 +1,4 @@
-import { activeSpan, priceAt, type Line } from './line.js';
+import { activeSpan, nextClose, priceAt, type Line } from './line.js';
 
 export interface Candle {
   open: number; // open time, ms
@@ -72,6 +72,59 @@ export function hitOf(line: Line, candle: Candle): Hit {
   return { time, linePrice: priceAt(line, time) };
 }
 
+/** Did this one-second candle hit the line? `before` is the price just before it. */
+export function hitIn(line: Line, candle: Candle, from: number, before: number | null): Hit | null {
+  const end = candle.open + LENGTH['1s'];
+  if (line.timeframe) return closeIn(line, candle, end, from, before) || null;
+  return touches(line, candle, end, from, before) ? hitOf(line, candle) : null;
+}
+
+const isPast = (line: Line, price: number) => (line.kind === 'below' ? price < line.p1 : price > line.p1);
+
+/**
+ * Did a candle of the alert's timeframe close past the price, after `from` and
+ * up to `end`? undefined: maybe, look at smaller candles.
+ */
+function closeIn(line: Line, candle: Candle, end: number, from: number, before: number | null): Hit | null | undefined {
+  // A close in a quiet moment without candles: the last known price is the closing price.
+  const early = nextClose(line.timeframe!, from);
+  if (early <= candle.open && before !== null && isPast(line, before)) return { time: early, linePrice: line.p1 };
+  const close = nextClose(line.timeframe!, Math.max(from, candle.open));
+  if (close > end) return null;
+  if (close === end) return isPast(line, candle.c) ? { time: end, linePrice: line.p1 } : null;
+  return isPast(line, line.kind === 'below' ? candle.l : candle.h) ? undefined : null;
+}
+
+/** The same search for alerts that wait for a close. Closes fall on full minutes, so no seconds are needed. */
+async function firstClose(line: Line, from: number, to: number, source: CandleSource): Promise<Hit | null> {
+  const minute = LENGTH['1m'];
+  const start = down(from, minute);
+  const stop = down(to, minute);
+  if (stop <= start) return null;
+  let prev = (await source.candles('1m', start - minute, start)).at(-1)?.c ?? null;
+  let cursor = from;
+
+  const walk = async (interval: Interval, a: number, b: number): Promise<Hit | null> => {
+    for (const candle of await source.candles(interval, a, b)) {
+      const end = candle.open + LENGTH[interval];
+      let hit = closeIn(line, candle, end, cursor, prev);
+      if (hit === undefined) hit = await walk('1m', candle.open, end);
+      if (hit) return hit;
+      prev = candle.c;
+      cursor = Math.max(cursor, end);
+    }
+    return null;
+  };
+
+  for (const seg of plan(start, stop)) {
+    const hit = await walk(seg.interval, seg.start, seg.end);
+    if (hit) return hit;
+  }
+  // Nothing was traded at the end of the period.
+  const close = nextClose(line.timeframe!, cursor);
+  return close <= stop && prev !== null && isPast(line, prev) ? { time: close, linePrice: line.p1 } : null;
+}
+
 interface Segment {
   interval: Interval;
   start: number;
@@ -124,6 +177,7 @@ export async function firstHit(
   to: number,
   source: CandleSource,
 ): Promise<Hit | null> {
+  if (line.timeframe) return firstClose(line, from, to, source);
   const start = down(from, 1000);
   if (to <= start) return null;
 

@@ -2,7 +2,7 @@ import type { Db } from './db.js';
 import { activeSpan, type Line } from './line.js';
 import { FuturesHistory, FuturesStream, isFutures } from './futures.js';
 import { History, UnknownSymbol, type Market } from './market.js';
-import { firstHit, hitOf, touches, type Candle, type Hit } from './scan.js';
+import { firstHit, hitIn, type Candle, type Hit } from './scan.js';
 import { Stream } from './stream.js';
 import type { Telegram } from './telegram.js';
 import { alertMessage } from './message.js';
@@ -88,7 +88,7 @@ export class Engine {
   async start(): Promise<void> {
     const rows = await this.db.query(
       `select a.drawing_id, a.user_id, a.version, a.checked_until,
-              d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend
+              d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.timeframe
          from alerts a join drawings d on d.id = a.drawing_id
         where a.status = 'active'`,
     );
@@ -98,7 +98,7 @@ export class Engine {
         id: r.drawing_id,
         userId: r.user_id,
         symbol: r.symbol,
-        line: { kind: r.kind, t1: r.t1, p1: r.p1, t2: r.t2, p2: r.p2, extend: r.extend },
+        line: { kind: r.kind, t1: r.t1, p1: r.p1, t2: r.t2, p2: r.p2, extend: r.extend, timeframe: r.timeframe },
         version: r.version,
         checkedUntil: r.checked_until,
       });
@@ -229,10 +229,8 @@ export class Engine {
         const end = candle.open + SECOND;
         const from = Math.max(alert.liveUntil, coveredFrom);
         if (end <= from) continue;
-        if (touches(alert.line, candle, end, from, recent[i - 1]?.c ?? null)) {
-          alert.liveHit = hitOf(alert.line, candle);
-          break;
-        }
+        alert.liveHit = hitIn(alert.line, candle, from, recent[i - 1]?.c ?? null);
+        if (alert.liveHit) break;
         alert.liveUntil = end;
       }
     }
@@ -247,9 +245,9 @@ export class Engine {
     for (let i = first; i < recent.length; i++) {
       const candle = recent[i]!;
       const end = candle.open + SECOND;
-      const before = recent[i - 1]?.c ?? null;
-      if (touches(alert.line, candle, end, alert.checkedUntil, before)) {
-        void this.fire(alert, hitOf(alert.line, candle));
+      const hit = hitIn(alert.line, candle, alert.checkedUntil, recent[i - 1]?.c ?? null);
+      if (hit) {
+        void this.fire(alert, hit);
         return;
       }
       alert.checkedUntil = alert.liveUntil = end;
@@ -333,8 +331,8 @@ export class Engine {
         );
         if (!updated.length) return false; // the user changed it a moment ago
         await query(
-          `insert into events (user_id, drawing_id, symbol, kind, note, line_price, hit_at, found_at, telegram)
-           select id, $2, $3, $4, $5, $6, $7, $8,
+          `insert into events (user_id, drawing_id, symbol, kind, note, line_price, hit_at, found_at, timeframe, telegram)
+           select id, $2, $3, $4, $5, $6, $7, $8, $9,
                   case when telegram_chat is null then 'none' else 'pending' end
              from users where id = $1`,
           [
@@ -346,6 +344,7 @@ export class Engine {
             hit.linePrice,
             hit.time,
             Date.now(),
+            alert.line.timeframe ?? null,
           ],
         );
         return true;

@@ -1,6 +1,7 @@
 interface HitEvent {
   symbol: string;
   kind: string;
+  timeframe?: string | null;
   note: string;
   line_price: number;
   hit_at: number;
@@ -14,6 +15,11 @@ const WHAT: Record<string, string> = {
   above: 'crossed above your price ⬆️',
   below: 'crossed below your price ⬇️',
 };
+
+const what = (e: HitEvent) =>
+  e.timeframe
+    ? `${e.timeframe} candle closed ${e.kind} your price ${e.kind === 'above' ? '⬆️' : '⬇️'}`
+    : (WHAT[e.kind] ?? 'hit your line');
 
 export const LATE_AFTER = 60_000;
 
@@ -42,7 +48,7 @@ export function alertMessage(e: HitEvent): string {
     second: '2-digit',
   });
   const lines = [
-    `🔔 ${e.symbol.replace(/\.P$/, ' Futures')} ${WHAT[e.kind] ?? 'hit your line'}`,
+    `🔔 ${e.symbol.replace(/\.P$/, ' Futures')} ${what(e)}`,
     `Price: ${formatPrice(e.line_price)}`,
     `Time: ${when}`,
   ];

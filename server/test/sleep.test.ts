@@ -285,6 +285,50 @@ test('futures: a sloped line reaches a price that stands still because nobody tr
   exchange.tradesPerSecond = 3;
 });
 
+test('close alerts wait for the candle to close', async () => {
+  exchange.price = () => 100;
+  exchange.futuresPrice = null; // same as spot
+  messages.length = 0;
+  await wait(1500);
+  // Asleep or not does not matter here: a past period is read from history.
+  const five = 300_000;
+  const closed = Math.floor(Date.now() / five) * five - five; // a 5m close, 5 to 10 minutes ago
+  const spike = closed / 1000 - 100;
+  exchange.price = (s) => (s >= spike && s < spike + 20 ? 130 : s >= closed / 1000 - 1 && s < closed / 1000 + 30 ? 110 : 100);
+  const at = closed - 200_000;
+  const past = async (p: number, more = {}) => {
+    const id = await draw({ kind: 'above', p1: p, p2: p, timeframe: '5m', at, ...more }, false);
+    await api('POST', `/api/drawings/${id}/alert`, { note: '', at });
+    return id;
+  };
+  const hit = await past(105);
+  const onlySpike = await past(120);
+  assert.equal((await until('5m close', eventFor(hit))).hitAt, closed);
+  assert.equal((await eventFor(hit)()).timeframe, '5m');
+  await until('message', async () => messages.length === 1);
+  assert.match(messages[0]!.text, /BTCUSDT 5m candle closed above your price ⬆️\nPrice: 105\.00/);
+  await wait(1500);
+  assert.equal(await eventFor(onlySpike)(), undefined, 'a spike inside the candle does not count');
+  await api('DELETE', `/api/drawings/${onlySpike}`);
+
+  // Live
+  exchange.price = () => 100;
+  if (nowSecond() % 60 > 45) await wait(17_000);
+  const close = (Math.floor(nowSecond() / 60) + 1) * 60;
+  const set = (p: number, more = {}) => draw({ kind: 'above', p1: p, p2: p, timeframe: '1m', ...more });
+  const [spot, futures, touched] = [await set(105), await set(105, { symbol: 'ETHUSDT.P' }), await set(115)];
+  await wait(3500);
+  const rise = nowSecond() + 1;
+  exchange.price = (s) => (s < rise ? 100 : s < rise + 3 ? 120 : s < close + 2 ? 110 : 100);
+  await wait(4500);
+  assert.equal(await eventFor(spot)(), undefined, 'above the price, but the candle is still open');
+  assert.equal((await until('1m close', eventFor(spot), 70_000)).hitAt, close * 1000);
+  assert.equal((await until('1m futures close', eventFor(futures))).hitAt, close * 1000);
+  await wait(1500);
+  assert.equal(await eventFor(touched)(), undefined);
+  await api('DELETE', `/api/drawings/${touched}`);
+});
+
 test('futures refused at this location: the app is told, and spot alerts still work', async () => {
   exchange.price = () => 100;
   exchange.futuresRefused = true;

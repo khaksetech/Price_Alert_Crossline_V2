@@ -31,6 +31,7 @@ create table if not exists drawings (
   created_at bigint not null
 );
 alter table drawings add column if not exists locked boolean not null default false;
+alter table drawings add column if not exists timeframe text;
 create index if not exists drawings_user on drawings(user_id);
 create table if not exists alerts (
   drawing_id text primary key references drawings(id) on delete cascade,
@@ -56,6 +57,7 @@ create table if not exists events (
   seen boolean not null default false,
   telegram text not null
 );
+alter table events add column if not exists timeframe text;
 create index if not exists events_user on events(user_id, id desc);
 `;
 

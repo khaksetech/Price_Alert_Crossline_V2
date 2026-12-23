@@ -6,7 +6,7 @@ import { checkPassword, hashPassword, Limiter, Tokens } from './auth.js';
 import { checkSources } from './check.js';
 import type { Db } from './db.js';
 import type { Engine, Side } from './engine.js';
-import type { Line } from './line.js';
+import { TIMEFRAMES, type Line, type Timeframe } from './line.js';
 import { UnknownSymbol, type Market } from './market.js';
 import type { Telegram } from './telegram.js';
 
@@ -42,6 +42,8 @@ const DrawingBody = z.object({
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   /** Locked lines can't be dragged. Left out: keep what is saved. */
   locked: z.boolean().optional(),
+  /** Price alerts: wait for a candle of this length to close. Left out: keep what is saved. */
+  timeframe: z.enum(Object.keys(TIMEFRAMES) as [Timeframe, ...Timeframe[]]).nullish(),
   at: Time.optional(),
 });
 
@@ -180,7 +182,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const [users, drawings, events] = await Promise.all([
       db.query('select username, telegram_chat from users where id = $1', [userId]),
       db.query(
-        `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color, d.locked,
+        `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color, d.locked, d.timeframe,
                 a.status, a.note, a.armed_at, a.hit_at
            from drawings d left join alerts a on a.drawing_id = d.id
           where d.user_id = $1 order by d.created_at`,
@@ -204,6 +206,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         drawingId: e.drawing_id,
         symbol: e.symbol,
         kind: e.kind,
+        timeframe: e.timeframe,
         note: e.note,
         price: e.line_price,
         hitAt: e.hit_at,
@@ -227,20 +230,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const rearmed = await db.tx(async (query) => {
       const [old] = await query('select * from drawings where id = $1', [id]);
       if (old && old.user_id !== userId) throw new Refusal(404, 'This line no longer exists');
+      if (body.timeframe === undefined) body.timeframe = old?.timeframe ?? null;
+      if (body.kind !== 'above' && body.kind !== 'below') body.timeframe = null;
       if (!old) {
         const [count] = await query('select count(*)::int as n from drawings where user_id = $1', [userId]);
         if (count!.n >= MAX_DRAWINGS) throw new Refusal(400, `You can keep up to ${MAX_DRAWINGS} lines`);
       }
       await query(
-        `insert into drawings (id, user_id, symbol, kind, t1, p1, t2, p2, extend, color, created_at, locked)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::boolean, false))
+        `insert into drawings (id, user_id, symbol, kind, t1, p1, t2, p2, extend, color, created_at, locked, timeframe)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::boolean, false), $13)
          on conflict (id) do update set t1 = excluded.t1, p1 = excluded.p1, t2 = excluded.t2,
            p2 = excluded.p2, extend = excluded.extend, color = excluded.color,
-           locked = coalesce($12::boolean, drawings.locked)`,
-        [id, userId, body.symbol, body.kind, body.t1, body.p1, body.t2, body.p2, body.extend, body.color, Date.now(), body.locked ?? null],
+           locked = coalesce($12::boolean, drawings.locked), timeframe = excluded.timeframe`,
+        [id, userId, body.symbol, body.kind, body.t1, body.p1, body.t2, body.p2, body.extend, body.color, Date.now(), body.locked ?? null, body.timeframe],
       );
       const moved =
-        old && (['t1', 'p1', 't2', 'p2', 'extend'] as const).some((key) => old[key] !== body[key]);
+        old && (['t1', 'p1', 't2', 'p2', 'extend', 'timeframe'] as const).some((key) => old[key] !== body[key]);
       if (!moved) return false;
       // A moved line is a new line for its alert: watch the new position from now on.
       const rows = await query(
@@ -300,6 +305,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       t2: drawing.t2,
       p2: drawing.p2,
       extend: drawing.extend,
+      timeframe: drawing.timeframe,
     };
     engine.arm({ id, userId, symbol: drawing.symbol, line, version, checkedUntil: from });
     engine.touch(userId);

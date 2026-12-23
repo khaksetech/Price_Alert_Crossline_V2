@@ -11,7 +11,7 @@ export function deleteLine(line: Drawing): void {
   setState({
     confirm: {
       title: isPriceAlert(line) ? 'Delete this price alert?' : 'Delete this line?',
-      text: `${coinName(line.symbol)} ${lineName(line.kind, line.extend).toLowerCase()} ${isPriceAlert(line) ? '' : 'at '}${price(levelNow(line))}. ${
+      text: `${coinName(line.symbol)} ${lineName(line).toLowerCase()} ${isPriceAlert(line) ? '' : 'at '}${price(levelNow(line))}. ${
         !watched ? 'You cannot undo this.' : isPriceAlert(line) ? 'It is on now.' : 'Its alert is on and will be deleted too.'
       }`,
       yes: 'Yes, delete',

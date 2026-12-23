@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { clock, untilNextClose } from '../bars';
 import { coinName, isPriceAlert, pair, price as show } from '../format';
 import { useQuote } from '../prices';
-import { saveDrawing, setAlert } from '../server';
+import { saveDrawing, serverTime, setAlert } from '../server';
 import { ALERT_COLORS, setState, useStore } from '../store';
+import { INTERVALS, type IntervalName } from '../types';
 import { Icon } from './icons';
 import { Empty, LineRow, SignInFirst } from './rows';
 
@@ -14,6 +16,7 @@ function NewAlert({ onSet }: { onSet: () => void }) {
   const quote = useQuote(symbol);
   const [typed, setTyped] = useState('');
   const [chosen, setChosen] = useState<Way | null>(null);
+  const [timeframe, setTimeframe] = useState<IntervalName | null>(null);
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -24,6 +27,21 @@ function NewAlert({ onSet }: { onSet: () => void }) {
   const way: Way = chosen ?? (valid && now && target < now ? 'below' : 'above');
   const passed = valid && now !== undefined && (way === 'above' ? now >= target : now <= target);
   const [base, quoteCoin] = pair(symbol);
+
+  const hint = () => {
+    const name = coinName(symbol);
+    if (now === undefined) return `Loading the price of ${name}`;
+    const closes = timeframe && `The ${timeframe} candle closes in ${clock(untilNextClose(timeframe, serverTime()))}.`;
+    if (!valid) return `${name} is ${show(now)} now. ${closes ?? ''}`;
+    if (timeframe) {
+      return passed
+        ? `${name} is ${show(now)}, already ${way} ${show(target)}. You get the alert if the ${timeframe} candle closes there. ${closes}`
+        : `${name} is ${show(now)} now. You get the alert when a ${timeframe} candle closes ${way} ${show(target)}. ${closes}`;
+    }
+    return passed
+      ? `${name} is ${show(now)}, already ${way} ${show(target)}. It must go back first, then cross ${way} again.`
+      : `${name} is ${show(now)} now. It must move ${Math.abs((target / now - 1) * 100).toFixed(2)}% to cross ${way} ${show(target)}.`;
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -38,6 +56,7 @@ function NewAlert({ onSet }: { onSet: () => void }) {
       t2: 0,
       p2: target,
       extend: true,
+      timeframe,
       color: ALERT_COLORS[way],
       alert: null,
     });
@@ -72,11 +91,22 @@ function NewAlert({ onSet }: { onSet: () => void }) {
           <div className="segmented ways" role="group" aria-label="Direction">
             {(['above', 'below'] as const).map((name) => (
               <button key={name} type="button" className={name} aria-pressed={way === name} onClick={() => setChosen(name)}>
-                Crosses {name}
+                {timeframe ? 'Closes' : 'Crosses'} {name}
               </button>
             ))}
           </div>
         </div>
+        <label className="field">
+          Candle close
+          <select value={timeframe ?? ''} onChange={(e) => setTimeframe((e.target.value || null) as IntervalName | null)}>
+            <option value="">Don’t wait</option>
+            {INTERVALS.map((name) => (
+              <option key={name} value={name}>
+                {name} close
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="field">
           Price
           <input
@@ -98,14 +128,7 @@ function NewAlert({ onSet }: { onSet: () => void }) {
       </div>
       <div className="price-foot">
         <p className={problem ? 'problem' : 'soft'} role={problem ? 'alert' : undefined}>
-          {problem ||
-            (now === undefined
-              ? `Loading the price of ${coinName(symbol)}`
-              : !valid
-                ? `${coinName(symbol)} is ${show(now)} now.`
-                : passed
-                  ? `${coinName(symbol)} is ${show(now)}, already ${way} ${show(target)}. It must go back first, then cross ${way} again.`
-                  : `${coinName(symbol)} is ${show(now)} now. It must move ${Math.abs((target / now - 1) * 100).toFixed(2)}% to cross ${way} ${show(target)}.`)}
+          {problem || hint()}
         </p>
         <button className="button" type="submit">
           <Icon name="bell" size={15} /> Set alert

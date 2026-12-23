@@ -1,3 +1,5 @@
+import type { IntervalName } from './types';
+
 /** Geometry of a drawn line. Times are milliseconds since 1970 (UTC). */
 export interface Line {
   /**
@@ -11,6 +13,8 @@ export interface Line {
   p2: number;
   /** Trend lines only: does the line keep going to the right of its second point? */
   extend: boolean;
+  /** Price alerts only: wait until a candle of this length closes past the price. Empty: a cross is enough. */
+  timeframe?: IntervalName | null;
 }
 
 /** Price of the line at a moment in time. */

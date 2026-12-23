@@ -150,7 +150,8 @@ export class FuturesStream extends Stream {
     if (fresh || h > w.high) high = Math.max(high, h);
     if (fresh || l < w.low) low = Math.min(low, l);
 
-    const second = Math.max(toSecond(time), w.next);
+    // The last update of a minute can be sent just after it ended, but its price belongs to that minute.
+    const second = Math.max(Math.min(toSecond(time), k.t + 59 * SECOND), w.next);
     const candle = w.open.get(second);
     if (candle) {
       candle.h = Math.max(candle.h, high);

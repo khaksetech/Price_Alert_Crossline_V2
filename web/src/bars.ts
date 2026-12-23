@@ -53,6 +53,13 @@ export function untilClose(lastOpen: number, interval: IntervalName, now: number
   return lastOpen + (passed + 1) * step - now;
 }
 
+/** Milliseconds until a candle closes, for a coin whose chart is not open. Weeks start on Monday. */
+export function untilNextClose(interval: IntervalName, now: number): number {
+  const step = STEP[interval];
+  const shift = interval === '1w' ? 4 * STEP['1d'] : 0;
+  return step - ((((now - shift) % step) + step) % step);
+}
+
 /** 4:07, 1:04:07 or 2d 04h */
 export function clock(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));

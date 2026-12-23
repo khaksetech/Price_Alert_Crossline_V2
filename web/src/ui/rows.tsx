@@ -62,7 +62,7 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
         <span className="line-swatch" style={{ background: line.color }} />
         <span className="row-copy">
           <strong>
-            {coinName(line.symbol)} {lineName(line.kind, line.extend).toLowerCase()} {isPriceAlert(line) && price(target)}
+            {coinName(line.symbol)} {lineName(line).toLowerCase()} {isPriceAlert(line) && price(target)}
             {line.locked && <Icon name="lock" size={13} />}
           </strong>
           <small>

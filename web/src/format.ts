@@ -1,3 +1,4 @@
+import type { Line } from './line';
 const QUOTES = ['FDUSD', 'USDT', 'USDC', 'TUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY', 'BRL', 'JPY'];
 
 /** Futures coins are written with ".P" at the end, so BTCUSDT and BTCUSDT.P are two different charts. */
@@ -50,16 +51,17 @@ export function duration(ms: number): string {
   return `${m}m`;
 }
 
-type Kind = 'horizontal' | 'trend' | 'above' | 'below';
+type Named = Pick<Line, 'kind' | 'timeframe'> & { extend?: boolean };
 
-export const isPriceAlert = (line: { kind: Kind }) => line.kind === 'above' || line.kind === 'below';
+export const isPriceAlert = (line: Pick<Line, 'kind'>) => line.kind === 'above' || line.kind === 'below';
 
-export function lineName(kind: Kind, extend = true): string {
-  if (kind === 'above') return 'Crosses above';
-  if (kind === 'below') return 'Crosses below';
+export function lineName({ kind, extend = true, timeframe }: Named): string {
+  if (kind === 'above' || kind === 'below') return timeframe ? `${timeframe} closes ${kind}` : `Crosses ${kind}`;
   return kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';
 }
 
 /** What happened, for messages: "hit your trend line". */
-export const hitText = (kind: Kind) =>
-  kind === 'above' || kind === 'below' ? `crossed ${kind} your price` : `hit your ${lineName(kind).toLowerCase()}`;
+export function hitText(e: Named): string {
+  if (!isPriceAlert(e)) return `hit your ${lineName(e).toLowerCase()}`;
+  return e.timeframe ? `${e.timeframe} closed ${e.kind} your price` : `crossed ${e.kind} your price`;
+}

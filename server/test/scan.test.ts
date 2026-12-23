@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Line } from '../src/line.js';
-import { firstHit, LENGTH, plan, type Candle, type CandleSource } from '../src/scan.js';
+import { nextClose, TIMEFRAMES, type Line, type Timeframe } from '../src/line.js';
+import { firstHit, hitIn, LENGTH, plan, type Candle, type CandleSource } from '../src/scan.js';
 
 const T0 = Date.UTC(2026, 0, 5, 10, 17, 23);
 
@@ -95,6 +95,66 @@ test('above and below agree with the slow way on 300 random markets', async () =
     if (expected) hits++;
   }
   assert.ok(hits > 50 && hits < 290, `${hits} hits`);
+});
+
+test('candle closes fall at the same times as on Binance', () => {
+  const at = Date.UTC(2026, 11, 23, 4, 50, 10); // a Wednesday
+  const next = (tf: Timeframe) => new Date(nextClose(tf, at)).toISOString();
+  assert.equal(next('15m'), '2026-12-23T05:00:00.000Z');
+  assert.equal(next('4h'), '2026-12-23T08:00:00.000Z');
+  assert.equal(next('1d'), '2026-12-24T00:00:00.000Z');
+  assert.equal(next('1w'), '2026-12-28T00:00:00.000Z', 'weeks close on Sunday night');
+  assert.equal(nextClose('1m', Date.UTC(2026, 0, 1)), Date.UTC(2026, 0, 1, 0, 1), 'a close at this very moment is over');
+});
+
+test('close alerts agree with the slow way on 300 random markets', async () => {
+  let seed = 5;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const names = Object.keys(TIMEFRAMES) as Timeframe[];
+  let hits = 0;
+  for (let i = 0; i < 300; i++) {
+    const [a, b, c] = [random() * 6, random() * 6, random() * 6];
+    const price = (t: number) => {
+      const s = (t - T0) / 1000;
+      return 100 + 3 * Math.sin(s / 9000 + a) + Math.sin(s / 700 + b) + 0.5 * Math.sin(s / 11 + c);
+    };
+    const timeframe = names[i % names.length]!;
+    const from = T0 + Math.floor(random() * 5_000_000);
+    const to = from + Math.floor(random() * 90_000_000);
+    const line: Line = { ...alertAt(random() < 0.5 ? 'above' : 'below', 97 + random() * 6), timeframe };
+    let expected: number | null = null;
+    for (let t = nextClose(timeframe, from); t <= to; t = nextClose(timeframe, t)) {
+      const close = price(t - 1000);
+      if (line.kind === 'above' ? close > line.p1 : close < line.p1) {
+        expected = t;
+        break;
+      }
+    }
+    assert.equal((await firstHit(line, from, to, source(price)))?.time ?? null, expected, `market ${i}, ${timeframe}`);
+
+    // Live seconds, with some missing as on a quiet coin, find the same close.
+    if (expected && expected - from < 4_000_000) {
+      let live: number | null = null;
+      let before: number | null = null;
+      for (let open = Math.floor(from / 1000) * 1000, cursor = from; !live && open < expected + 5000; open += 1000) {
+        const p = price(open);
+        live = hitIn(line, { open, o: p, h: p, l: p, c: p }, cursor, before)?.time ?? null;
+        cursor = open + 1000;
+        before = p;
+      }
+      assert.equal(live, expected, `live ${i}`);
+    }
+    if (expected) hits++;
+  }
+  assert.ok(hits > 100 && hits < 290, `${hits} hits`);
+});
+
+test('a close in a quiet moment uses the last price', () => {
+  const line: Line = { ...alertAt('above', 105), timeframe: '1m' };
+  const minute = Date.UTC(2026, 0, 5, 10, 18);
+  const candle = (open: number, p: number) => ({ open, o: p, h: p, l: p, c: p });
+  assert.equal(hitIn(line, candle(minute + 4000, 100), minute - 3000, 106)?.time, minute);
+  assert.equal(hitIn(line, candle(minute + 4000, 110), minute - 3000, 100), null, 'rose after the close');
 });
 
 test('plan covers the whole period with no gap and no overlap', () => {

@@ -21,6 +21,7 @@ export interface HitEvent {
   drawingId: string;
   symbol: string;
   kind: Line['kind'];
+  timeframe?: IntervalName | null;
   note: string;
   price: number;
   hitAt: number;

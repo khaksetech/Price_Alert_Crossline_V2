@@ -266,7 +266,7 @@ export const reload = () => refresh();
 
 // -------------------------------------------------------- telling the person
 
-export const hitTitle = (e: HitEvent) => `${coinName(e.symbol)} ${hitText(e.kind)}`;
+export const hitTitle = (e: HitEvent) => `${coinName(e.symbol)} ${hitText(e)}`;
 export const lateBy = (e: HitEvent): string | null =>
   e.foundAt - e.hitAt > 60_000 ? duration(e.foundAt - e.hitAt) : null;
 
