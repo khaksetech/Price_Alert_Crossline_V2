@@ -1,7 +1,7 @@
 import { coinName, isPriceAlert, lineName, price } from '../format';
 import { levelNow } from '../line';
-import { clearEvents, removeDrawing } from '../server';
-import { getState, setState } from '../store';
+import { clearEvents, removeDrawing, setCoin } from '../server';
+import { setState } from '../store';
 import type { Drawing } from '../types';
 
 /** Everything that deletes goes through here, so nothing disappears by accident. */
@@ -26,7 +26,7 @@ export function removeCoin(symbol: string): void {
       title: `Remove ${coinName(symbol)}?`,
       text: 'It leaves your watchlist. Your lines and alerts on this coin stay.',
       yes: 'Yes, remove',
-      run: () => setState({ watchlist: getState().watchlist.filter((s) => s !== symbol) }),
+      run: () => setCoin(symbol, false),
     },
   });
 }

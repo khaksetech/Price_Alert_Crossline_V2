@@ -74,6 +74,8 @@ export const LIGHT_INKS: Record<string, string> = {
   '#8fd0c0': '#23806c',
 };
 
+export const FIRST_COINS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'TONUSDT', 'ADAUSDT'];
+
 const savedColor = load('color', COLORS[0]);
 
 let state: State = {
@@ -87,7 +89,7 @@ let state: State = {
   theme: load<'dark' | 'light'>('theme', 'dark'),
   color: COLORS.includes(savedColor) ? savedColor : COLORS[0],
   panel: wide ? 'watchlist' : null,
-  watchlist: load('watchlist', ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'TONUSDT', 'ADAUSDT']),
+  watchlist: load('watchlist', FIRST_COINS),
   // The last known lines appear at once, even while the server is still waking.
   drawings: load<Drawing[]>('drawings', []),
   events: load<HitEvent[]>('events', []),

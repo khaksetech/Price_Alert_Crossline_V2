@@ -411,6 +411,19 @@ test('locking a line is saved and leaves its alert alone', async () => {
   assert.equal((await find()).locked, false);
 });
 
+test('the watchlist belongs to the account and two devices can change it together', async () => {
+  const list = async () => (await api('GET', '/api/everything')).watchlist;
+  const change = (body: object) => api('POST', '/api/watchlist', body);
+  assert.equal(await list(), null);
+  await change({ add: ['BTCUSDT', 'ETHUSDT'] });
+  await Promise.all([change({ add: ['SOLUSDT'] }), change({ add: ['XRPUSDT.P'] }), change({ remove: ['ETHUSDT'] })]);
+  assert.deepEqual((await list()).sort(), ['BTCUSDT', 'SOLUSDT', 'XRPUSDT.P']);
+  await change({ add: ['BTCUSDT'] });
+  assert.equal((await list()).length, 3, 'a coin is listed once');
+  await change({ remove: ['BTCUSDT', 'SOLUSDT', 'XRPUSDT.P'] });
+  assert.deepEqual(await list(), [], 'an empty list stays empty');
+});
+
 test('people cannot read or change each other’s lines', async () => {
   const id = await draw({ p1: 900, p2: 900 });
   const mine = token;

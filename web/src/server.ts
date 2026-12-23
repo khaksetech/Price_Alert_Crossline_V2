@@ -8,7 +8,7 @@
 import { API_URL } from './config';
 import { duration, hitText, coinName, price , type Side } from './format';
 import { load, save } from './saved';
-import { getState, setState, toast } from './store';
+import { FIRST_COINS, getState, setState, toast } from './store';
 import type { Drawing, HitEvent } from './types';
 
 export class ServerError extends Error {
@@ -30,6 +30,8 @@ let token = load<string | null>('token', null);
 let queue = load<Change[]>('queue', []);
 /** Server clock minus this device's clock. Phones and laptops are often a little off. */
 let skew = load('skew', 0);
+/** Has the list of this browser been joined with the one in the account? */
+let listJoined = load('listJoined', false);
 let sending = false;
 let knownRevision = '';
 let changes = 0;
@@ -104,7 +106,8 @@ export function leave(): void {
   clearTimeout(pollTimer);
   save('token', null);
   save('queue', []);
-  setState({ signedIn: false, user: null, drawings: [], events: [], selected: null, server: 'idle', unsaved: 0, saving: [] });
+  save('listJoined', (listJoined = false));
+  setState({ watchlist: FIRST_COINS, signedIn: false, user: null, drawings: [], events: [], selected: null, server: 'idle', unsaved: 0, saving: [] });
 }
 
 function sessionOver(): void {
@@ -119,6 +122,8 @@ interface Everything {
   ready: boolean;
   now: number;
   username: string;
+  /** null: nothing saved in the account yet. Missing: the server is older than this app. */
+  watchlist?: string[] | null;
   telegram: { available: boolean; connected: boolean };
   drawings: Drawing[];
   events: HitEvent[];
@@ -135,6 +140,7 @@ async function refresh(): Promise<void> {
     user: { username: data.username, telegram: data.telegram },
   });
   announce(data.events);
+  if (data.watchlist !== undefined) receiveCoins(data.watchlist);
 }
 
 export function poll(): void {
@@ -198,6 +204,27 @@ async function flush(): Promise<void> {
     sending = false;
   }
   if (!queue.length && token) await refresh().catch(() => {});
+}
+
+// --------------------------------------------------------------- watchlist
+
+function receiveCoins(saved: string[] | null): void {
+  if (listJoined && saved) return setState({ watchlist: saved });
+  // First time on this browser: keep the coins that were added here before.
+  const here = getState().watchlist;
+  const add = saved ? here.filter((s) => !saved.includes(s) && !FIRST_COINS.includes(s)) : here;
+  save('listJoined', (listJoined = true));
+  setState({ watchlist: [...(saved ?? []), ...add] });
+  if (add.length || !saved) send({ method: 'POST', path: '/api/watchlist', body: { add } });
+}
+
+/** Add or remove one coin, on every device of this account. */
+export function setCoin(symbol: string, on: boolean): void {
+  const rest = getState().watchlist.filter((s) => s !== symbol);
+  setState({ watchlist: on ? [...rest, symbol] : rest });
+  if (getState().signedIn && listJoined) {
+    send({ method: 'POST', path: '/api/watchlist', body: on ? { add: [symbol] } : { remove: [symbol] } });
+  }
 }
 
 // ------------------------------------------------------- lines and alerts

@@ -31,6 +31,10 @@ const Credentials = z.object({
   inviteCode: z.string().max(100).default(''),
 });
 
+const MAX_COINS = 300;
+const Coins = z.array(SymbolName).max(MAX_COINS).default([]);
+const WatchlistBody = z.object({ add: Coins, remove: Coins });
+
 const DrawingBody = z.object({
   symbol: SymbolName,
   kind: z.enum(['horizontal', 'trend', 'above', 'below']),
@@ -180,7 +184,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const userId = who(request);
     const rev = `${boot}:${engine.revision(userId)}`;
     const [users, drawings, events] = await Promise.all([
-      db.query('select username, telegram_chat from users where id = $1', [userId]),
+      db.query('select username, telegram_chat, watchlist from users where id = $1', [userId]),
       db.query(
         `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color, d.locked, d.timeframe,
                 a.status, a.note, a.armed_at, a.hit_at
@@ -196,6 +200,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       ready: engine.ready,
       now: Date.now(),
       username: users[0].username,
+      /** null: this account has no list yet, the app sends the one it has. */
+      watchlist: users[0].watchlist ? JSON.parse(users[0].watchlist) : null,
       telegram: { available: telegram.enabled, connected: Boolean(users[0].telegram_chat) },
       drawings: drawings.map(({ status, note, armed_at, hit_at, ...line }) => ({
         ...line,
@@ -214,6 +220,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         seen: e.seen,
       })),
     };
+  });
+
+  /** Coins are added and removed one by one, so two devices never overwrite each other's list. */
+  app.post('/api/watchlist', async (request) => {
+    const userId = who(request);
+    const { add, remove } = WatchlistBody.parse(request.body);
+    await db.tx(async (query) => {
+      const [user] = await query('select watchlist from users where id = $1 for update', [userId]);
+      if (!user) throw new Refusal(401, 'Sign in again');
+      const old: string[] = user.watchlist ? JSON.parse(user.watchlist) : [];
+      const list = [...new Set([...old, ...add])].filter((s) => !remove.includes(s));
+      if (list.length > MAX_COINS) throw new Refusal(400, `You can keep up to ${MAX_COINS} coins in your watchlist`);
+      await query('update users set watchlist = $1 where id = $2', [JSON.stringify(list), userId]);
+    });
+    engine.touch(userId);
+    return { ok: true };
   });
 
   app.put<{ Params: { id: string } }>('/api/drawings/:id', async (request) => {

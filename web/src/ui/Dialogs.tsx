@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { loadCoins, type Ticker } from '../binance';
 import { coinName, pair, percent, price, sideOf, type Side } from '../format';
-import { enter, inviteNeeded, leave, reload, telegramCheck, telegramLink, telegramStop } from '../server';
+import { enter, inviteNeeded, leave, reload, setCoin, telegramCheck, telegramLink, telegramStop } from '../server';
 import { getState, setState, useStore, type Confirm } from '../store';
 import { removeCoin } from './confirm';
 import { BrandMark, Icon } from './icons';
@@ -162,7 +162,7 @@ function Symbols() {
     .slice(0, 60);
 
   const toggle = (symbol: string) =>
-    watchlist.includes(symbol) ? removeCoin(symbol) : setState({ watchlist: [...watchlist, symbol] });
+    watchlist.includes(symbol) ? removeCoin(symbol) : setCoin(symbol, true);
 
   return (
     <Dialog title="Choose a coin">
