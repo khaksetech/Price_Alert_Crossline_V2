@@ -18,6 +18,8 @@ export interface ActiveAlert {
   checkedUntil: number;
   /** Live prices were compared up to here, even if a period before them is still unread. */
   liveUntil: number;
+  /** Last live price that was compared. It joins the two sides of a short break. */
+  lastPrice: number | null;
   /** A live hit that waits a moment, in case the unread period holds an earlier one. */
   liveHit: Hit | null;
   busy: boolean;
@@ -42,6 +44,8 @@ const SAVE_EVERY = 30 * 60 * SECOND;
 /** How long a live hit waits for the unread period before it is reported anyway. */
 const HIT_PATIENCE = 4 * SECOND;
 const STALE = 60 * SECOND;
+/** With live prices only: a break up to this long still counts as watched. */
+const SHORT_BREAK = 60 * SECOND;
 
 /**
  * Watches every active alert.
@@ -62,6 +66,7 @@ export class Engine {
   private readonly running = new Map<string, Promise<void>>();
   private readonly revisions = new Map<string, number>();
   private readonly timers: NodeJS.Timeout[] = [];
+  private readonly startedAt = Date.now();
   private readonly streams: Record<Side, Stream>;
   private outboxWaiting = true;
   private sending: Promise<void> | null = null;
@@ -76,6 +81,8 @@ export class Engine {
     private readonly markets: Record<Side, Market>,
     private readonly telegram: Telegram,
     streamHosts: Record<Side, string[]>,
+    /** false: live prices only. Missed periods are skipped and nothing is asked from price history. */
+    private readonly oldPrices = true,
   ) {
     this.awake = new Promise((resolve) => (this.markAwake = resolve));
     const onCandle = (symbol: string) => this.onCandle(symbol);
@@ -106,7 +113,7 @@ export class Engine {
     const oldest = Math.min(...[...this.alerts.values()].map((a) => a.checkedUntil));
     if (rows.length) {
       const minutes = Math.round((Date.now() - oldest) / 60_000);
-      console.log(`Loaded ${rows.length} active alert(s). Checking the last ${minutes} minute(s).`);
+      console.log(`Loaded ${rows.length} active alert(s). ${this.oldPrices ? `Checking the last ${minutes} minute(s).` : 'Watching live prices only.'}`);
     }
     await this.catchUpAll();
     this.ready = true;
@@ -152,6 +159,13 @@ export class Engine {
     for (const alert of this.alerts.values()) {
       if (alert.userId !== userId) continue;
       const side = sideOf(alert.symbol);
+      if (!this.oldPrices) {
+        const stream = this.streams[side];
+        if (stream.follows(alert.symbol) || (!stream.refused && alert.checkedUntil > now - STALE)) continue;
+        if (!stream.refused && now - this.startedAt < STALE) gap = true;
+        else blind.add(side);
+        continue;
+      }
       // Refused because of the server's location: no need to wait a minute to be sure.
       const limit = now - (this.markets[side].refused ? 15 * SECOND : STALE);
       if (Math.max(alert.checkedUntil, alert.liveUntil) < limit) blind.add(side);
@@ -160,7 +174,7 @@ export class Engine {
     return {
       state: blind.size ? 'blind' : gap ? 'gap' : 'ok',
       blind: [...blind],
-      refused: [...blind].some((side) => this.markets[side].refused),
+      refused: [...blind].some((side) => (this.oldPrices ? this.markets[side] : this.streams[side]).refused),
     };
   }
 
@@ -193,7 +207,7 @@ export class Engine {
 
   private add(alert: NewAlert): void {
     this.disarm(alert.id);
-    const full: ActiveAlert = { ...alert, liveUntil: 0, liveHit: null, busy: false, retryAt: 0 };
+    const full: ActiveAlert = { ...alert, liveUntil: 0, lastPrice: null, liveHit: null, busy: false, retryAt: 0 };
     this.alerts.set(full.id, full);
     let group = this.bySymbol.get(full.symbol);
     if (!group) this.bySymbol.set(full.symbol, (group = new Set()));
@@ -208,7 +222,11 @@ export class Engine {
     const coveredFrom = recent[0]?.open ?? Infinity;
     let gap = false;
     for (const alert of [...(this.bySymbol.get(symbol) ?? [])]) {
-      if (alert.checkedUntil < coveredFrom) {
+      if (alert.checkedUntil < coveredFrom && !this.oldPrices) {
+        // Skip what was missed. Across a short break, the last price still tells if the line was passed.
+        if (alert.checkedUntil < coveredFrom - SHORT_BREAK) alert.checkedUntil = coveredFrom;
+        this.checkLive(alert, recent);
+      } else if (alert.checkedUntil < coveredFrom) {
         gap = true;
         this.checkAhead(alert, recent, coveredFrom);
       } else if (!alert.busy) {
@@ -245,12 +263,13 @@ export class Engine {
     for (let i = first; i < recent.length; i++) {
       const candle = recent[i]!;
       const end = candle.open + SECOND;
-      const hit = hitIn(alert.line, candle, alert.checkedUntil, recent[i - 1]?.c ?? null);
+      const hit = hitIn(alert.line, candle, alert.checkedUntil, recent[i - 1]?.c ?? alert.lastPrice);
       if (hit) {
         void this.fire(alert, hit);
         return;
       }
       alert.checkedUntil = alert.liveUntil = end;
+      alert.lastPrice = candle.c;
     }
     alert.liveHit = null;
     this.expireIfOver(alert);
@@ -260,6 +279,7 @@ export class Engine {
 
   /** Bring every alert on one coin up to date from price history. */
   private catchUp(symbol: string): Promise<void> {
+    if (!this.oldPrices) return Promise.resolve();
     let run = this.running.get(symbol);
     if (!run) {
       run = this.doCatchUp(symbol).finally(() => this.running.delete(symbol));

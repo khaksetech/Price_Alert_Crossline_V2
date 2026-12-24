@@ -44,7 +44,7 @@ export interface State {
   user: { username: string; telegram: { available: boolean; connected: boolean } } | null;
   signedIn: boolean;
   /**
-   * waking: Render is starting. checking: it is reading the prices it missed.
+   * waking: Render is starting. checking: it is connecting to live prices.
    * blind: it runs, but Binance gives it no prices.
    */
   server: 'idle' | 'waking' | 'checking' | 'blind' | 'live';

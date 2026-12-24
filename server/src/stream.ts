@@ -26,7 +26,8 @@ export class Stream {
   private subscribed = new Set<string>();
   private feeds = new Map<string, Feed>();
   private failures = 0;
-  private refused = false;
+  /** The exchange turned us away because of where this server is. */
+  refused = false;
   private hostIndex = 0;
   private lastSign = 0;
   private messageId = 0;
@@ -52,6 +53,11 @@ export class Stream {
       this.syncTimer = null;
       this.sync();
     }, 250);
+  }
+
+  /** Is this coin being followed on a working connection? Quiet coins send nothing, but the line stays alive. */
+  follows(symbol: string): boolean {
+    return this.socket?.readyState === WebSocket.OPEN && this.subscribed.has(symbol) && Date.now() - this.lastSign < 60_000;
   }
 
   /** Candles received so far, oldest first, with no gaps in what was sent. */

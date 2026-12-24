@@ -38,10 +38,10 @@ export function Home() {
   const [title, text] = !signedIn
     ? ['Draw a line, get an alert', 'Sign in, draw a trend line or a horizontal line on the chart, and turn on its alert.']
     : live
-      ? ['Your alerts are being watched', 'If the server falls asleep, it checks every price it missed as soon as it wakes up.']
+      ? ['Your alerts are being watched', 'The server compares your alerts with live prices. Hits while it is off are not reported.']
       : server === 'blind'
-        ? [blind ? blindText(blind).long : 'The server can’t read Binance prices', blind?.refused ? 'Binance does not give prices to servers in this location.' : 'It keeps trying. When prices are back, it checks everything it missed.']
-        : ['The alert server is waking up', 'This takes about a minute. Then it checks every price it missed.'];
+        ? [blind ? blindText(blind).long : 'The server can’t read Binance prices', blind?.refused ? 'Binance does not give prices to servers in this location.' : 'It keeps trying. Your alerts work again when prices are back.']
+        : ['The alert server is waking up', 'This takes about a minute. Then it watches your alerts again.'];
 
   return (
     <div className="page-stack">

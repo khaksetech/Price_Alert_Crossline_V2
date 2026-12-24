@@ -40,6 +40,7 @@ const engine = new Engine(
     spot: list(env.BINANCE_STREAM, ['wss://data-stream.binance.vision', 'wss://stream.binance.com:9443']),
     futures: list(env.BINANCE_FUTURES_STREAM, ['wss://fstream.binance.com']),
   },
+  env.OLD_PRICES === 'on',
 );
 const app = await buildApp({
   db,

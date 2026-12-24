@@ -102,6 +102,7 @@ before(async () => {
     BINANCE_FUTURES_REST: at.rest,
     BINANCE_FUTURES_STREAM: at.stream,
     TELEGRAM_BOT_TOKEN: 'x',
+    OLD_PRICES: 'on',
     TELEGRAM_API: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}`,
   };
   delete env.DATABASE_URL;
@@ -479,4 +480,52 @@ test('asleep for 20 days: the exact second is still found', async () => {
   assert.ok(exchange.requests < 15, `${exchange.requests} downloads`);
   await until('message', async () => messages.length === 1);
   assert.match(messages[0]!.text, /Late by 13d 1h/);
+});
+
+test('live prices only: nothing is asked from history, and live hits still arrive', async () => {
+  exchange.price = () => 100;
+  exchange.futuresPrice = null;
+  exchange.refuse = true; // history would not work anyway
+  for (const d of (await api('GET', '/api/everything')).drawings) await api('DELETE', `/api/drawings/${d.id}`);
+  const missed = await draw({ p1: 150, p2: 150 });
+  await kill('SIGTERM');
+  env.OLD_PRICES = '';
+  const spike = nowSecond() + 1;
+  exchange.price = (s) => (s === spike ? 200 : 100);
+  await wait(3000);
+  exchange.requests = 0;
+  await wake();
+  await api('GET', '/wake');
+  const prices = async () => (await api('GET', '/api/poll')).prices;
+  await until('live', async () => (await prices()) === 'ok');
+
+  const spot = await draw({ kind: 'above', p1: 105, p2: 105 });
+  const futures = await draw({ symbol: 'ETHUSDT.P', p1: 105, p2: 105 });
+  await wait(4500);
+  const jump = nowSecond() + 1;
+  exchange.price = (s) => (s < jump ? 100 : 110);
+  assert.equal((await until('spot hit', eventFor(spot))).hitAt, jump * 1000);
+  assert.equal((await until('futures hit', eventFor(futures))).hitAt, jump * 1000);
+  assert.equal(await eventFor(missed)(), undefined, 'a hit while it was off is skipped');
+
+  // Price passes the line while the live connection is broken for a moment.
+  const crossed = await draw({ kind: 'above', p1: 115, p2: 115 });
+  const touched = await draw({ p1: 116, p2: 116 });
+  await wait(2500);
+  exchange.quiet = true;
+  exchange.dropConnections();
+  await wait(2500);
+  exchange.price = () => 120;
+  await wait(1200);
+  exchange.quiet = false;
+  await until('cross during a short break', eventFor(crossed));
+  await until('touch during a short break', eventFor(touched));
+
+  // A coin that nobody trades is still being watched.
+  exchange.quiet = true;
+  await wait(4000);
+  assert.equal(await prices(), 'ok');
+  exchange.quiet = false;
+  assert.equal(exchange.requests, 0, 'no price history was asked for');
+  exchange.refuse = false;
 });

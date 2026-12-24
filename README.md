@@ -1,23 +1,15 @@
 # Crossline
 
-A crypto chart where you draw trend lines and horizontal lines, and get an alert when price hits them. It runs on free Vercel and free Render, and it does not lose alerts when Render sleeps.
+A crypto chart where you draw trend lines and horizontal lines, and get an alert when price hits them. It runs on free Vercel and free Render.
 
-## How alerts survive when Render sleeps
+## How alerts work
 
+- The server compares your lines and price alerts with live Binance prices. An alert arrives a few seconds after the hit.
 - Lines and alerts are saved in a database outside Render, so sleeping deletes nothing.
-- Each alert remembers the last moment it was checked.
-- When Render wakes up, it downloads the Binance price history for the time it was asleep and checks every line against it.
-- If price touched your line, even for one second, you get the alert with the exact time of the hit.
-- The same check runs after a restart, a new deploy, or a lost connection to Binance.
+- **A hit while the server is asleep or restarting is not reported.** So keep Render awake with step 6.
+- A break in the live connection of up to a minute is fine: if price moved past your line in that time, you still get the alert.
 
-## How fast you get an alert
-
-| Setup | When the alert arrives |
-| --- | --- |
-| Render is awake | A few seconds after the hit |
-| Render is asleep, with the Vercel wake-up (already included) | Usually within about 30 minutes |
-| Render is asleep, nothing wakes it | When you open the app |
-| Free pinger every 10 minutes (step 6) | A few seconds, day and night |
+To also check the prices missed while the server was off, set `OLD_PRICES` to `on` in Render. That needs Binance price history, which is often blocked on Render's shared addresses.
 
 ## Put it online
 
@@ -51,7 +43,7 @@ You need free accounts on GitHub, Neon, Render and Vercel.
 - Deploy, then copy your Vercel address.
 - Go back to Render, change `WEB_URL` to your Vercel address, and save.
 
-**6. Alerts in seconds, all day (optional)**
+**6. Keep the server awake (needed for alerts)**
 - Make a free account at cron-job.org.
 - Add a job that opens `https://YOUR-RENDER-ADDRESS/wake` every 10 minutes.
 - Render then never sleeps. One server running all month uses about 744 of your 750 free hours, so keep only one free server in that Render workspace.
@@ -89,7 +81,7 @@ This starts the real server, kills it, moves the price through a line, starts it
 
 ## Good to know
 
-- The small status at the bottom of the menu tells the truth: "Alerts are live" means your lines are really being checked. "Can't read Binance prices" means alerts will come late.
+- The small status at the bottom of the menu tells the truth: "Alerts are live" means your lines are really being checked. "Can't read Binance prices" means they can't be checked now.
 - An empty bell on a line means the alert is still being saved. A gold bell means it is on.
 - The Spot and Futures tabs show the same coin on Binance Spot and on Binance USDT perpetual Futures. Prices differ a little, so each market keeps its own lines and alerts.
 - Futures alerts need a server location that Binance Futures accepts. Open `https://YOUR-RENDER-ADDRESS/check` to see if yours is accepted. If not, the app says "Futures alerts don't work". Spot alerts are not affected.
