@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { clock, untilClose } from '../bars';
+import type { BigTrade } from '../chart/bigTrades';
 import { ChartController, type ChartColors, type Tool } from '../chart/controller';
 import { coinName, isPriceAlert, pair, percent, price, sideOf } from '../format';
 import type { Line } from '../line';
@@ -7,6 +8,7 @@ import { useQuote } from '../prices';
 import { saveDrawing, serverTime } from '../server';
 import { getState, LIGHT_INKS, setState, useStore } from '../store';
 import { INTERVALS, type Bar, type IntervalName } from '../types';
+import { BigTradesPanel, TradeCard, useBigTrades } from './BigTrades';
 import { deleteLine } from './confirm';
 import { Icon, type IconName } from './icons';
 import { LineBar } from './LineBar';
@@ -94,6 +96,9 @@ export function ChartView() {
   const panel = useStore((s) => s.panel);
   const saving = useStore((s) => s.saving);
   const quote = useQuote(symbol);
+  const bigTrades = useStore((s) => s.bigTrades);
+  const [sizing, setSizing] = useState(false);
+  const [trade, setTrade] = useState<{ trade: BigTrade; x: number; y: number } | null>(null);
   const [base, quoteCoin] = pair(symbol);
 
   useEffect(() => {
@@ -104,6 +109,7 @@ export function ChartView() {
       onBar: (value, digits) => setBar({ bar: value, digits }),
       onLatest: setLatest,
       onState: setStatus,
+      onTrade: setTrade,
     });
     setChart(controller);
     return () => {
@@ -113,6 +119,7 @@ export function ChartView() {
   }, []);
 
   useEffect(() => chart?.setSymbol(symbol, interval), [chart, symbol, interval]);
+  useBigTrades(chart, symbol);
   useEffect(() => chart?.setTool(tool), [chart, tool]);
   useEffect(() => chart?.setMagnet(magnet), [chart, magnet]);
   useEffect(() => chart?.setColor(color), [chart, color]);
@@ -191,6 +198,17 @@ export function ChartView() {
               <Icon name="magnet" />
             </button>
             <button
+              title="Big trades"
+              aria-label="Big trades"
+              aria-pressed={bigTrades}
+              onClick={() => {
+                setSizing(!bigTrades || !sizing);
+                setState({ bigTrades: true });
+              }}
+            >
+              <Icon name="bubbles" />
+            </button>
+            <button
               className="panel-toggle"
               title="Side panel"
               aria-label="Side panel"
@@ -226,6 +244,8 @@ export function ChartView() {
 
         <div className="chart-area">
           <div ref={box} className="chart-box" />
+          <BigTradesPanel symbol={symbol} open={sizing} setOpen={setSizing} />
+          {trade && bigTrades && <TradeCard found={trade} symbol={symbol} digits={bar.digits} />}
           {status === 'loading' && <div className="chart-overlay">Loading Binance candles</div>}
           {status === 'error' && (
             <div className="chart-overlay">

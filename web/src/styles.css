@@ -1027,6 +1027,132 @@ input:focus {
 .chart-box[data-cursor='grab'] * {
   cursor: grab !important;
 }
+/* Big trades */
+.big-chip,
+.big-settings {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 4;
+  border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--card-a) 94%, transparent);
+}
+.big-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.big-chip svg {
+  color: var(--accent);
+}
+.big-settings {
+  display: grid;
+  gap: 11px;
+  width: min(286px, calc(100% - 20px));
+  max-height: calc(100% - 16px);
+  padding: 13px 14px 14px;
+  overflow-y: auto;
+  border-color: var(--line);
+  border-radius: 14px;
+  background: var(--card-a);
+  box-shadow: var(--shadow);
+}
+.big-settings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.big-settings h3 {
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  font-size: 14.5px;
+}
+.big-settings header button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: -4px -6px -4px 0;
+  color: var(--muted);
+}
+.big-settings .segmented button {
+  flex: 1;
+}
+.big-settings p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.big-settings .wrong {
+  color: var(--bad-text);
+}
+.big-settings ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+.big-settings li {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: 9px;
+  align-items: center;
+  min-height: 20px;
+}
+.big-settings li span {
+  color: var(--muted);
+}
+.big-settings li i {
+  justify-self: center;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+}
+.big-settings .size-1 {
+  width: 12px;
+  height: 12px;
+}
+.big-settings .size-2 {
+  width: 20px;
+  height: 20px;
+}
+.big-settings .size-3 {
+  width: 30px;
+  height: 30px;
+}
+.big-settings .up {
+  color: var(--up);
+}
+.big-settings .down {
+  color: var(--down);
+}
+.trade-card {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 2px;
+  max-width: 248px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-a);
+  color: var(--muted);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  pointer-events: none;
+}
+.trade-card.buy strong {
+  color: var(--up);
+}
+.trade-card.sell strong {
+  color: var(--down);
+}
 .chart-overlay {
   position: absolute;
   inset: 0;

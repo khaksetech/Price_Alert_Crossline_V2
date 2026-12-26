@@ -95,6 +95,24 @@ export async function loadTick(symbol: string): Promise<number> {
   }
 }
 
+export interface Trade {
+  id: number;
+  time: number;
+  price: number;
+  amount: number;
+  /** The side that did not want to wait. */
+  buy: boolean;
+}
+
+/** The newest 1000 trades, oldest first. */
+export async function loadTrades(symbol: string): Promise<Trade[]> {
+  const rows = await get<{ a: number; T: number; p: string; q: string; m: boolean }[]>(sideOf(symbol), 'aggTrades', {
+    symbol: plainName(symbol),
+    limit: '1000',
+  });
+  return rows.map((r) => ({ id: r.a, time: r.T, price: +r.p, amount: +r.q, buy: !r.m }));
+}
+
 export interface Ticker {
   symbol: string;
   last: number;

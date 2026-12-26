@@ -43,6 +43,10 @@ export interface State {
   interval: IntervalName;
   tool: Tool;
   magnet: boolean;
+  /** Mark big trades on the chart. */
+  bigTrades: boolean;
+  /** Sizes typed by the person, for each coin. Other coins use the rule. */
+  bigSizes: Record<string, number>;
   /** The open tab on the Chart Lines page. */
   linesTab: 'all' | 'alerts';
   theme: 'dark' | 'light';
@@ -98,6 +102,8 @@ let state: State = {
   interval: load<IntervalName>('interval', '1h'),
   tool: 'cursor',
   magnet: load('magnet', false),
+  bigTrades: load('bigTrades', false),
+  bigSizes: load<Record<string, number>>('bigSizes', {}),
   linesTab: load<'all' | 'alerts'>('linesTab', 'all'),
   theme: load<'dark' | 'light'>('theme', 'dark'),
   color: COLORS.includes(savedColor) ? savedColor : COLORS[0],
@@ -120,7 +126,7 @@ let state: State = {
   toasts: [],
 };
 
-const REMEMBER = ['symbol', 'interval', 'magnet', 'linesTab', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
+const REMEMBER = ['symbol', 'interval', 'magnet', 'bigTrades', 'bigSizes', 'linesTab', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
 const listeners = new Set<() => void>();
 
 export const getState = () => state;

@@ -15,6 +15,7 @@ import { plainName, sideOf } from '../format';
 import type { Line } from '../line';
 import { serverTime } from '../server';
 import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
+import { BigTradeLayer, TradeFeed, type BigTrade } from './bigTrades';
 import { distanceTo, handlesOf, LineLayer, shapeOf, type Projection } from './lines';
 
 /** trend keeps going to the right. segment stops at its second point. */
@@ -46,6 +47,8 @@ export interface ChartEvents {
   /** Open time of the newest bar, 0 when nothing is loaded. */
   onLatest(time: number): void;
   onState(state: 'loading' | 'ready' | 'error'): void;
+  /** The big trade under the pointer, and where its circle is. */
+  onTrade(found: { trade: BigTrade; x: number; y: number } | null): void;
 }
 
 /** How many digits a price step has: 0.10 has one, 0.0005 has four. */
@@ -65,6 +68,8 @@ export class ChartController {
   private readonly candles: ISeriesApi<'Candlestick'>;
   private readonly volume: ISeriesApi<'Histogram'>;
   private readonly layer: LineLayer;
+  private readonly trades: BigTradeLayer;
+  private pointed: BigTrade | null = null;
   private readonly stopListening = new AbortController();
   private stopStream: () => void = () => {};
   private readonly ticker: ReturnType<typeof setInterval>;
@@ -98,6 +103,16 @@ export class ChartController {
       priceLineVisible: false,
     });
     this.volume.priceScale().applyOptions({ scaleMargins: { top: 0.86, bottom: 0 } });
+    this.trades = new BigTradeLayer({
+      // In the middle of the candle that was open at that moment.
+      x: (time) => {
+        const scale = this.scale();
+        const index = this.indexOf(time);
+        return scale && index !== null && index >= 0 ? scale[0] + Math.floor(index) * scale[1] : null;
+      },
+      y: (price) => this.candles.priceToCoordinate(price),
+    });
+    this.candles.attachPrimitive(this.trades);
     this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', inks: {} });
     this.candles.attachPrimitive(this.layer);
     this.layer.countdown = () => {
@@ -108,6 +123,7 @@ export class ChartController {
     this.setColors(colors);
 
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      this.point(null);
       if (range && range.from < 60) void this.loadOlder();
     });
     this.chart.subscribeCrosshairMove((param) => {
@@ -121,6 +137,7 @@ export class ChartController {
   destroy(): void {
     this.load++;
     this.stopStream();
+    this.trades.feed?.stop();
     clearInterval(this.ticker);
     this.stopListening.abort();
     this.chart.remove();
@@ -168,6 +185,7 @@ export class ChartController {
       onLine: colors.onLine,
       inks: colors.inks,
     };
+    this.trades.colors = { buy: colors.up, sell: colors.down };
     if (this.bars.length) this.volume.setData(this.bars.map((b) => this.volumePoint(b)));
     this.layer.refresh();
   }
@@ -387,6 +405,26 @@ export class ChartController {
     this.magnet = on;
   }
 
+  /** Follow the trades of a coin and mark the big ones. null: stop. */
+  followTrades(symbol: string | null): void {
+    this.trades.feed?.stop();
+    this.trades.feed = symbol ? new TradeFeed(symbol, () => this.trades.refresh()) : null;
+    this.point(null);
+    this.trades.refresh();
+  }
+
+  setTradeSize(size: number): void {
+    if (!this.trades.feed) return;
+    this.trades.feed.size = size;
+    this.trades.refresh();
+  }
+
+  private point(found: ReturnType<BigTradeLayer['find']>): void {
+    if ((found?.trade ?? null) === this.pointed) return;
+    this.pointed = found?.trade ?? null;
+    this.events.onTrade(found);
+  }
+
   setColor(color: string): void {
     this.color = color;
   }
@@ -417,7 +455,8 @@ export class ChartController {
 
     on('pointerdown', (e: PointerEvent) => this.down(e));
     on('pointermove', (e: PointerEvent) => this.move(e));
-    on('pointerleave', () => {
+    on('pointerleave', (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') this.point(null);
       if (this.grip || !this.layer.hovered) return;
       this.layer.hovered = null;
       this.layer.refresh();
@@ -489,6 +528,7 @@ export class ChartController {
       const { drawing, part } = found;
       this.grip = { id: drawing.id, start: { ...drawing }, part, x, y, moved: false };
     }
+    this.point(found ? null : this.trades.find(x, y, e.pointerType === 'touch' ? 10 : 2));
     this.events.onSelect(found?.drawing.id ?? null);
   }
 
@@ -502,7 +542,9 @@ export class ChartController {
     }
     if (e.pointerType === 'touch' || e.buttons) return;
     const found = this.inside(e) ? this.find(x, y, 7) : null;
-    this.setCursor(!found ? '' : found.drawing.locked ? 'pointer' : found.part === 'all' ? 'move' : 'grab');
+    const trade = !found && this.inside(e) ? this.trades.find(x, y, 2) : null;
+    this.point(trade);
+    this.setCursor(!found ? (trade ? 'pointer' : '') : found.drawing.locked ? 'pointer' : found.part === 'all' ? 'move' : 'grab');
     if ((found?.drawing.id ?? null) !== this.layer.hovered) {
       this.layer.hovered = found?.drawing.id ?? null;
       this.layer.refresh();

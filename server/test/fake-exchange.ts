@@ -22,6 +22,8 @@ export class FakeExchange {
   futuresRefused = false;
   /** Trades per second in the futures trade list. 0 means nobody trades. */
   tradesPerSecond = 3;
+  /** Extra trades to send live: [price, amount, buyer waited (a sell)]. */
+  orders: [number, number, boolean][] = [];
   private readonly http: Server;
   private readonly wss: WebSocketServer;
   private readonly timer: NodeJS.Timeout;
@@ -43,6 +45,14 @@ export class FakeExchange {
       const price = futures ? (this.futuresPrice ?? this.price) : this.price;
       if (futures && this.futuresRefused) return void res.writeHead(451).end('{"code":0,"msg":"restricted location"}');
       if (futures && q.get('interval') === '1s') return void res.writeHead(400).end('{"code":-1120}');
+      if (url.pathname.endsWith('/aggTrades') && !q.has('startTime') && !q.has('fromId')) {
+        const now = Date.now();
+        const rows = Array.from({ length: 60 }, (_, i) => {
+          const T = now - (60 - i) * 1000;
+          return { a: T * 10, T, p: String(price(Math.floor(T / 1000))), q: i === 30 ? '3' : '0.01', m: i % 2 === 0 };
+        });
+        return void res.end(JSON.stringify(rows));
+      }
       if (url.pathname === '/fapi/v1/aggTrades') {
         const per = this.tradesPerSecond;
         const end = Math.min(Date.now(), Number(q.get('endTime') ?? Infinity));
@@ -139,6 +149,7 @@ export class FakeExchange {
   private push(): void {
     if (this.down) return;
     const now = Math.floor(Date.now() / 1000);
+    const orders = this.orders.splice(0);
     for (const [socket, streams] of this.subs) {
       const futures = this.futuresSockets.has(socket);
       const price = futures ? (this.futuresPrice ?? this.price) : this.price;
@@ -151,6 +162,13 @@ export class FakeExchange {
           continue;
         }
         if (this.quiet) continue;
+        if (kind === 'aggTrade') {
+          const all: [number, number, boolean][] = [[price(now), 0.01, E % 2 === 0], ...orders];
+          all.forEach(([p, q, m], i) =>
+            socket.send(JSON.stringify({ stream, data: { e: 'aggTrade', E, s, a: E * 10 + i, p: String(p), q: String(q), T: i ? E + 1 : E, m } })),
+          );
+          continue;
+        }
         if (kind.startsWith('kline_')) {
           const len = this.length(kind.slice(6));
           const start = Math.floor(now / len) * len;
@@ -158,7 +176,7 @@ export class FakeExchange {
           const k = { t: start * 1000, o, h, l, c, v: '12', x: false };
           socket.send(JSON.stringify({ stream, data: { e: 'kline', E, s, k } }));
         } else {
-          const data = { e: '24hrMiniTicker', s, c: String(price(now)), o: String(price(now - 86400)) };
+          const data = { e: '24hrMiniTicker', s, c: String(price(now)), o: String(price(now - 86400)), q: String(1e9) };
           socket.send(JSON.stringify({ stream, data }));
         }
       }

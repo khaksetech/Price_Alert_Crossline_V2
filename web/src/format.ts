@@ -28,6 +28,16 @@ export function price(value: number, digits?: number): string {
   });
 }
 
+/** $1.2M, $85.3K, $950. Coins that are not priced in dollars: 1.2 BTC. */
+export function money(value: number, symbol: string, short = true): string {
+  const quote = pair(plainName(symbol))[1];
+  const text = value.toLocaleString('en-US', {
+    maximumFractionDigits: short || value < 100 ? 2 : 0,
+    ...(short && value >= 1000 && { notation: 'compact' as const, maximumFractionDigits: 1 }),
+  });
+  return /USD/.test(quote) ? `$${text}` : `${text} ${quote}`;
+}
+
 export function percent(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 }

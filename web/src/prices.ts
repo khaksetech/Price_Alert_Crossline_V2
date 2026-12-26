@@ -7,6 +7,8 @@ import { getState, subscribe } from './store';
 interface Quote {
   last: number;
   change: number;
+  /** Traded in 24 hours, in USDT (or whatever the coin is priced in). */
+  volume: number;
 }
 
 let quotes: Record<string, Quote> = {};
@@ -46,10 +48,10 @@ function watcher(side: Side): (symbols: string[]) => void {
       side,
       symbols.map((s) => `${plainName(s).toLowerCase()}@miniTicker`),
       {
-        onMessage: ({ e, s, c, o }) => {
+        onMessage: ({ e, s, c, o, q }) => {
           if (e !== '24hrMiniTicker') return;
           heard = Date.now();
-          publish(onSide(s, side), { last: +c, change: (+c / +o - 1) * 100 });
+          publish(onSide(s, side), { last: +c, change: (+c / +o - 1) * 100, volume: +q });
         },
       },
     );
