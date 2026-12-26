@@ -45,6 +45,9 @@ export interface State {
   magnet: boolean;
   /** Mark big trades on the chart. */
   bigTrades: boolean;
+  /** What the marks show: single trades (live) and the strongest minutes (past 3 days). */
+  circles: boolean;
+  diamonds: boolean;
   /** Sizes typed by the person, for each coin. Other coins use the rule. */
   bigSizes: Record<string, number>;
   /** The open tab on the Chart Lines page. */
@@ -103,6 +106,8 @@ let state: State = {
   tool: 'cursor',
   magnet: load('magnet', false),
   bigTrades: load('bigTrades', false),
+  circles: load('circles', true),
+  diamonds: load('diamonds', true),
   bigSizes: load<Record<string, number>>('bigSizes', {}),
   linesTab: load<'all' | 'alerts'>('linesTab', 'all'),
   theme: load<'dark' | 'light'>('theme', 'dark'),
@@ -126,7 +131,7 @@ let state: State = {
   toasts: [],
 };
 
-const REMEMBER = ['symbol', 'interval', 'magnet', 'bigTrades', 'bigSizes', 'linesTab', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
+const REMEMBER = ['symbol', 'interval', 'magnet', 'bigTrades', 'circles', 'diamonds', 'bigSizes', 'linesTab', 'theme', 'color', 'watchlist', 'drawings', 'events', 'user'] as const;
 const listeners = new Set<() => void>();
 
 export const getState = () => state;

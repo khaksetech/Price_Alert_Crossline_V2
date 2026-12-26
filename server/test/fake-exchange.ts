@@ -143,7 +143,11 @@ export class FakeExchange {
 
   private row(start: number, len: number, now: number, price: PriceAt): unknown[] {
     const volume = 10 + 8 * Math.abs(Math.sin(start * 12.9898));
-    return [start * 1000, ...this.ohlc(start, len, now, price).map(String), String(volume), (start + len) * 1000 - 1];
+    const bars = this.ohlc(start, len, now, price);
+    const total = volume * bars[3]!;
+    // Mostly balanced, with a strong buying or selling minute now and then.
+    const share = (start / 60) % 307 === 0 ? 0.97 : (start / 60) % 401 === 0 ? 0.03 : 0.5 + 0.04 * Math.sin(start * 7.7);
+    return [start * 1000, ...bars.map(String), String(volume), (start + len) * 1000 - 1, String(total), 100, String(volume * share), String(total * share), '0'];
   }
 
   private push(): void {

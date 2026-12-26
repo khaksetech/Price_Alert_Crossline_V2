@@ -96,6 +96,7 @@ This starts the real server, kills it, moves the price through a line, starts it
 - Price Alerts (Crosses above / Crosses below) need the right direction. If price is already above your price, "Crosses above" waits until price goes under it and comes back up.
 - Set "Candle close" to a timeframe (1m to 1w) and the alert waits until a candle of that length closes above or below your price. A quick spike does not count. If price is already past your price, the next close there counts. Candles close at the same times as on Binance (UTC).
 - "Big trades" (the circles button above the chart) marks large market orders live: green is a buy, red is a sell. The default size is the coin's 24h volume ÷ 10,000, or type your own amount for each coin. It runs in your browser, straight from Binance, and marks disappear when the page is reloaded. It shows size and side, never who traded.
+- Diamonds mark the strongest buying (green) and selling (red) minutes of the past 3 days, compared with what is normal for that coin. They use one-minute candles, so they need about 5 requests. A diamond adds up all orders of that minute: it can be one big player or many small ones.
 - Trend lines are straight on a normal price scale, not a log scale.
 - There is no "forgot password" yet.
 - The Vercel wake-up uses Vercel Schedules, which is still in beta. If a deploy complains about it, delete the `schedules` part of `web/vercel.json` and use step 6.

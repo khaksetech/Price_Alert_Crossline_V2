@@ -1,6 +1,6 @@
 import { API_URL } from './config';
 import { onSide, plainName, sideOf, type Side } from './format';
-import type { Bar, IntervalName } from './types';
+import { STEP, type Bar, type IntervalName } from './types';
 
 const env = import.meta.env;
 
@@ -67,6 +67,33 @@ export async function loadRows(symbol: string, interval: IntervalName, before?: 
     close: +r[4],
     volume: +r[5],
   }));
+}
+
+export interface Minute {
+  time: number;
+  /** Traded in this minute, in USDT (or whatever the coin is priced in). */
+  total: number;
+  /** The part bought by people who did not want to wait. */
+  bought: number;
+}
+
+/** One-minute totals from one moment to another, oldest first. One request for every 1000 minutes. */
+export async function loadMinutes(symbol: string, from: number, to: number): Promise<Minute[]> {
+  const block = 1000 * STEP['1m'];
+  const starts: number[] = [];
+  for (let start = from; start < to; start += block) starts.push(start);
+  const pages = await Promise.all(
+    starts.map((start) =>
+      get<(string | number)[][]>(sideOf(symbol), 'klines', {
+        symbol: plainName(symbol),
+        interval: '1m',
+        startTime: String(start),
+        endTime: String(start + block - 1),
+        limit: '1000',
+      }),
+    ),
+  );
+  return pages.flat().map((r) => ({ time: +r[0], total: +r[7], bought: +r[10] }));
 }
 
 interface CoinInfo {

@@ -1091,6 +1091,24 @@ input:focus {
 .big-settings .wrong {
   color: var(--bad-text);
 }
+.choice {
+  grid-template-columns: 18px 1fr;
+  align-items: start;
+  gap: 9px;
+  color: var(--muted);
+  font-weight: 400;
+  cursor: pointer;
+}
+.choice input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--accent-fill);
+}
+.choice b {
+  color: var(--text);
+}
 .big-settings ul {
   display: grid;
   gap: 5px;
