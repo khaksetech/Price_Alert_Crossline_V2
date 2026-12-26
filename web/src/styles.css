@@ -1275,6 +1275,85 @@ dialog.confirm {
   color: var(--bad-text);
 }
 
+/* ---------------------------------------------------------------- telegram */
+.telegram-way {
+  align-self: stretch;
+  display: grid;
+  gap: 12px;
+}
+.telegram-way + .telegram-way {
+  margin-top: 4px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+}
+.telegram-way h3 {
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  font-size: 14.5px;
+}
+.telegram-way > p:not(.soft, .problem) {
+  color: var(--muted);
+}
+.telegram-way > a.button {
+  justify-self: start;
+}
+.secret:not(:placeholder-shown) {
+  -webkit-text-security: disc;
+}
+.id-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.id-row .button {
+  min-height: 42px;
+}
+.people {
+  display: grid;
+  gap: 6px;
+}
+.people button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+}
+.people button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.telegram-facts {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0;
+}
+.telegram-facts dt {
+  color: var(--muted);
+}
+.telegram-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.telegram-facts .mono {
+  color: var(--muted);
+  font-weight: 400;
+}
+.telegram-actions {
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---------------------------------------------------------------- messages */
 .toasts {
   position: fixed;

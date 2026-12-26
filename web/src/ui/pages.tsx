@@ -60,9 +60,9 @@ export function Home() {
             <span>
               Watching <strong>{watching === 1 ? '1 alert' : `${watching} alerts`}</strong>
             </span>
-            {telegram?.available && (
+            {telegram && (
               <span>
-                Telegram <strong>{telegram.connected ? 'On' : 'Off'}</strong>
+                Telegram <strong>{telegram.problem ? 'Problem' : telegram.connected ? 'On' : 'Off'}</strong>
               </span>
             )}
           </div>
@@ -71,9 +71,9 @@ export function Home() {
           <button className="button" onClick={() => (signedIn ? go('chart') : setState({ dialog: 'account' }))}>
             {signedIn ? 'Open chart' : 'Sign in'}
           </button>
-          {telegram?.available && !telegram.connected && (
+          {telegram && (!telegram.connected || telegram.problem) && (
             <button className="button secondary" onClick={() => setState({ dialog: 'telegram' })}>
-              Send to Telegram
+              {telegram.problem ? 'Fix Telegram' : 'Send to Telegram'}
             </button>
           )}
         </div>

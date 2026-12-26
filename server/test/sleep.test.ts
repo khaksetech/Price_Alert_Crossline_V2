@@ -17,7 +17,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nowSecond = () => Math.floor(Date.now() / 1000);
 
 const exchange = new FakeExchange(() => 100);
-const messages: { chat_id: string; text: string }[] = [];
+const messages: { chat_id: string; text: string; token: string }[] = [];
+const OWN = `42424242:${'a'.repeat(35)}`;
+let ownWorks = true;
 let telegramDown = false;
 let updates: object[] = [];
 const telegram = createServer((req, res) => {
@@ -26,11 +28,16 @@ const telegram = createServer((req, res) => {
   req.on('end', () => {
     const body = JSON.parse(raw || '{}');
     const reply = (result: unknown) => res.end(JSON.stringify({ ok: true, result }));
+    const token = req.url!.match(/^\/bot([^/]+)\//)![1]!;
+    const refuse = (code: number, description: string) =>
+      void res.writeHead(code).end(JSON.stringify({ ok: false, description }));
     if (telegramDown) return void res.writeHead(502).end('{"ok":false}');
-    if (req.url!.endsWith('/getMe')) return reply({ username: 'test_bot' });
+    if (token !== 'x' && (token !== OWN || !ownWorks)) return refuse(401, 'Unauthorized');
+    if (req.url!.endsWith('/getMe')) return reply({ username: token === OWN ? 'own_bot' : 'test_bot' });
+    if (body.chat_id === '99999') return refuse(400, 'Bad Request: chat not found');
     if (req.url!.endsWith('/getUpdates')) return reply(body.offset ? [] : updates);
-    messages.push(body);
-    reply({});
+    messages.push({ ...body, token });
+    reply({ chat: { id: Number(body.chat_id), type: 'private', first_name: 'Sok' } });
   });
 });
 
@@ -480,6 +487,65 @@ test('asleep for 20 days: the exact second is still found', async () => {
   assert.ok(exchange.requests < 15, `${exchange.requests} downloads`);
   await until('message', async () => messages.length === 1);
   assert.match(messages[0]!.text, /Late by 13d 1h/);
+});
+
+test('your own bot sends to the ID you choose, and the token stays on the server', async () => {
+  exchange.price = () => 100;
+  messages.length = 0;
+  const state = async () => (await api('GET', '/api/everything')).telegram;
+  const save = (body: object) => api('PUT', '/api/telegram', body);
+  const before = await state();
+  assert.equal(before.bot, null);
+
+  await assert.rejects(save({ chat: '555' }), /ID is a number/);
+  await assert.rejects(save({ chat: '55555' }), /Type the bot token first/);
+  await assert.rejects(save({ token: '../../evil', chat: '55555' }), /bot token looks like/);
+  await assert.rejects(save({ token: `11111111:${'b'.repeat(35)}`, chat: '55555' }), /does not know this bot token/);
+  await assert.rejects(save({ token: OWN, chat: '99999' }), /press Start first/);
+  assert.deepEqual(await state(), before, 'nothing is kept until a message arrived');
+
+  updates = [{ update_id: 9, message: { text: 'hi', chat: { id: 55555, type: 'private', first_name: 'Sok' } } }];
+  const { bot, people } = await api('POST', '/api/telegram/people', { token: OWN });
+  updates = [];
+  assert.equal(bot, 'own_bot');
+  assert.deepEqual(people, [{ id: '55555', name: 'Sok' }]);
+
+  await save({ token: OWN, chat: '55555' });
+  assert.deepEqual(messages.map((m) => [m.token, m.chat_id]), [[OWN, '55555']]);
+  const now = await state();
+  assert.deepEqual([now.connected, now.bot, now.chat, now.name], [true, 'own_bot', '55555', 'Sok']);
+  assert.ok(!JSON.stringify(await api('GET', '/api/everything')).includes(OWN));
+
+  await save({ chat: '-100777' }); // another receiver, same bot
+  messages.length = 0;
+  await kill('SIGTERM');
+  const db = await openDb(undefined, join(folder, 'data'));
+  assert.ok(!JSON.stringify(await db.query('select * from users')).includes(OWN), 'encrypted in the database');
+  await db.close();
+  await wake();
+  const hitNow = async (p: number) => {
+    const id = await draw({ p1: p, p2: p });
+    await wait(4500);
+    const spike = nowSecond() + 1;
+    exchange.price = (s) => (s === spike ? p + 1 : 100);
+    await until('hit', eventFor(id));
+  };
+  await hitNow(170);
+  await until('message', async () => messages.length === 1);
+  assert.deepEqual([messages[0]!.token, messages[0]!.chat_id], [OWN, '-100777']);
+
+  ownWorks = false; // the owner made a new token at BotFather
+  await hitNow(180);
+  await until('problem shown', async () => (await state()).problem);
+  assert.match((await state()).problem, /does not work anymore/);
+  ownWorks = true;
+  await api('POST', '/api/telegram/test');
+  assert.equal((await state()).problem, null);
+
+  await api('DELETE', '/api/telegram');
+  const off = await state();
+  assert.deepEqual([off.connected, off.bot, off.chat], [false, null, null]);
+  await assert.rejects(save({ chat: '55555' }), /Type the bot token first/);
 });
 
 test('live prices only: nothing is asked from history, and live hits still arrive', async () => {

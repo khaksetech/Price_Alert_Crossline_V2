@@ -76,7 +76,7 @@ export function Sidebar() {
           </div>
           <div className="nav-group">
             <span className="nav-group-label">System</span>
-            {user?.telegram.available && <Item icon="send" label="Telegram" onClick={dialog('telegram')} />}
+            {user && <Item icon="send" label="Telegram" onClick={dialog('telegram')} />}
             <Item icon="user" label={signedIn ? (user?.username ?? 'Account') : 'Sign in'} onClick={dialog('account')} />
           </div>
         </nav>

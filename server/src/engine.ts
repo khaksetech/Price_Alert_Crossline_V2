@@ -413,14 +413,10 @@ export class Engine {
   }
 
   private async doDeliver(): Promise<void> {
-    if (!this.telegram.enabled) {
-      this.outboxWaiting = false;
-      return;
-    }
     this.outboxWaiting = false;
     const rows = await this.db
       .query(
-        `select e.*, u.telegram_chat, u.time_zone from events e join users u on u.id = e.user_id
+        `select e.*, u.telegram_chat, u.telegram_bot, u.time_zone from events e join users u on u.id = e.user_id
           where e.telegram = 'pending' order by e.id limit 50`,
       )
       .catch((error) => {
@@ -428,14 +424,17 @@ export class Engine {
         throw error;
       });
     if (rows.length === 50) this.outboxWaiting = true;
+    const waiting = new Set<string>();
     for (const event of rows) {
-      const result = event.telegram_chat
-        ? await this.telegram.send(event.telegram_chat, alertMessage(event as any))
-        : 'none';
+      if (waiting.has(event.user_id)) continue; // keep each person's messages in order
+      const user = { id: event.user_id, chat: event.telegram_chat, bot: event.telegram_bot };
+      const result = await this.telegram.send(user, alertMessage(event as any));
       if (result === 'pending') {
+        waiting.add(event.user_id);
         this.outboxWaiting = true;
-        return;
+        continue;
       }
+      if (result === 'failed') this.touch(event.user_id);
       await this.db.query('update events set telegram = $1 where id = $2', [result, event.id]);
     }
   }

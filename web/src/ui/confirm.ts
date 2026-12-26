@@ -1,7 +1,7 @@
 import { coinName, isPriceAlert, lineName, price } from '../format';
 import { levelNow } from '../line';
-import { clearEvents, removeDrawing, setCoin } from '../server';
-import { setState } from '../store';
+import { clearEvents, removeDrawing, setCoin, telegramStop } from '../server';
+import { setState, toast } from '../store';
 import type { Drawing } from '../types';
 
 /** Everything that deletes goes through here, so nothing disappears by accident. */
@@ -38,6 +38,17 @@ export function clearHistory(): void {
       text: 'All past hits are deleted from the database for good. Your lines and active alerts stay.',
       yes: 'Yes, clear',
       run: clearEvents,
+    },
+  });
+}
+
+export function stopTelegram(ownBot: boolean): void {
+  setState({
+    confirm: {
+      title: 'Stop Telegram messages?',
+      text: ownBot ? 'The bot token and the ID are deleted from your account. Your alerts stay on.' : 'Your alerts stay on, but only this website shows them.',
+      yes: 'Yes, stop',
+      run: () => void telegramStop().catch((error: Error) => toast({ title: `Telegram is still on. ${error.message}`, tone: 'error' })),
     },
   });
 }

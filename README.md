@@ -26,6 +26,7 @@ You need free accounts on GitHub, Neon, Render and Vercel.
 **3. Telegram bot (best way to get alerts on your phone)**
 - In Telegram, open @BotFather and send `/newbot`.
 - Copy the token it gives you.
+- This bot is for everyone on your server. Each person can also use a bot of their own, and choose who gets the alerts, in the Telegram window of the app. You can leave `TELEGRAM_BOT_TOKEN` empty if everyone does that. Their tokens are stored encrypted with `APP_SECRET`, so if you change that secret they must type them again.
 
 **4. Render (the alert server)**
 - Choose New, then Blueprint, then your repository.

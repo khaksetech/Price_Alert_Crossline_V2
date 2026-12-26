@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 const LIFETIME = 60 * 24 * 3600 * 1000;
 
@@ -38,6 +38,34 @@ export class Tokens {
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
     const { u, x } = JSON.parse(Buffer.from(body, 'base64url').toString()) as { u: string; x: number };
     return x > Date.now() ? u : null;
+  }
+}
+
+/** Hides a text that must be readable again later, like a bot token, so the database alone does not reveal it. */
+export class Safe {
+  private readonly key: Buffer;
+
+  constructor(secret: string) {
+    this.key = createHash('sha256').update(`safe:${secret}`).digest();
+  }
+
+  lock(text: string): string {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    const body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64');
+  }
+
+  /** null when it was locked with another secret. */
+  open(locked: string): string | null {
+    try {
+      const data = Buffer.from(locked, 'base64');
+      const decipher = createDecipheriv('aes-256-gcm', this.key, data.subarray(0, 12));
+      decipher.setAuthTag(data.subarray(12, 28));
+      return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8');
+    } catch {
+      return null;
+    }
   }
 }
 

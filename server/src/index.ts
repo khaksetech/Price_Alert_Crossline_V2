@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { Safe } from './auth.js';
 import { openDb } from './db.js';
 import { Engine } from './engine.js';
 import { Market } from './market.js';
@@ -24,6 +25,7 @@ if (live && !env.WEB_URL) {
   console.warn('WEB_URL is not set, so browsers will be refused. Set it to the address of your Vercel app.');
 }
 
+const secret = env.APP_SECRET ?? 'only-for-your-own-computer';
 const db = await openDb(env.DATABASE_URL, './data');
 const markets = {
   spot: new Market(
@@ -31,7 +33,7 @@ const markets = {
   ),
   futures: new Market(list(env.BINANCE_FUTURES_REST, ['https://fapi.binance.com']), '/fapi/v1'),
 };
-const telegram = new Telegram(db, env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_API);
+const telegram = new Telegram(db, env.TELEGRAM_BOT_TOKEN, new Safe(secret), env.TELEGRAM_API);
 const engine = new Engine(
   db,
   markets,
@@ -47,7 +49,7 @@ const app = await buildApp({
   engine,
   markets,
   telegram,
-  secret: env.APP_SECRET ?? 'only-for-your-own-computer',
+  secret,
   origins: live ? list(env.WEB_URL, []) : true,
   inviteCode: env.INVITE_CODE,
 });

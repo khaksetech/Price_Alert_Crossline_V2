@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { loadCoins, type Ticker } from '../binance';
 import { coinName, pair, percent, price, sideOf, type Side } from '../format';
-import { enter, inviteNeeded, leave, reload, setCoin, telegramCheck, telegramLink, telegramStop } from '../server';
+import { enter, inviteNeeded, leave, setCoin } from '../server';
 import { getState, setState, useStore, type Confirm } from '../store';
 import { removeCoin } from './confirm';
 import { BrandMark, Icon } from './icons';
 import { pickCoin } from './nav';
 import { SideTabs } from './SideTabs';
+import { TelegramDialog } from './TelegramDialog';
 
 const close = () => setState({ dialog: null });
 
-function Dialog({ title, brand, children }: { title: string; brand?: boolean; children: ReactNode }) {
+export function Dialog({ title, brand, children }: { title: string; brand?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -213,57 +214,6 @@ function Symbols() {
   );
 }
 
-function TelegramDialog() {
-  const connected = useStore((s) => s.user?.telegram.connected);
-  const [url, setUrl] = useState('');
-  const [problem, setProblem] = useState('');
-
-  useEffect(() => {
-    if (connected) return;
-    let open = true;
-    telegramLink().then(
-      (link) => open && setUrl(link),
-      (error) => open && setProblem(error.message),
-    );
-    const timer = setInterval(async () => {
-      if (await telegramCheck().catch(() => false)) {
-        clearInterval(timer);
-        await reload().catch(() => {});
-      }
-    }, 3000);
-    return () => {
-      open = false;
-      clearInterval(timer);
-    };
-  }, [connected]);
-
-  if (connected) {
-    return (
-      <Dialog title="Telegram is on">
-        <p>You get a Telegram message each time price hits a line with an alert, even when this page is closed.</p>
-        <button className="button delete at-end" onClick={() => telegramStop().catch(() => {})}>
-          Stop Telegram messages
-        </button>
-      </Dialog>
-    );
-  }
-  return (
-    <Dialog title="Send alerts to Telegram">
-      <p>Open the bot in Telegram and press Start. This window changes by itself when it is connected.</p>
-      {problem ? (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      ) : url ? (
-        <a className="button" href={url} target="_blank" rel="noreferrer">
-          Open Telegram
-        </a>
-      ) : (
-        <p className="soft">Preparing your link</p>
-      )}
-    </Dialog>
-  );
-}
 
 /** Yes or cancel. Cancel has the focus, so pressing Enter by accident deletes nothing. */
 function ConfirmBox({ title, text, yes, run }: Confirm) {

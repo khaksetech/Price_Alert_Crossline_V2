@@ -8,7 +8,7 @@ import type { Db } from './db.js';
 import type { Engine, Side } from './engine.js';
 import { TIMEFRAMES, type Line, type Timeframe } from './line.js';
 import { UnknownSymbol, type Market } from './market.js';
-import type { Telegram } from './telegram.js';
+import { TelegramProblem, type Telegram } from './telegram.js';
 
 const MAX_DRAWINGS = 500;
 const MAX_ALERTS = 100;
@@ -34,6 +34,12 @@ const Credentials = z.object({
 const MAX_COINS = 300;
 const Coins = z.array(SymbolName).max(MAX_COINS).default([]);
 const WatchlistBody = z.object({ add: Coins, remove: Coins });
+
+const BotToken = z.string().trim().regex(/^\d{5,15}:[\w-]{20,80}$/, 'A bot token looks like 123456789:AAH… Copy it from @BotFather');
+/** People have a positive ID, groups a negative one. */
+const ChatId = z.string().trim().regex(/^-?\d{4,20}$/, 'The ID is a number, like 123456789');
+/** Left out token: keep the bot that is already saved. */
+const OwnBot = z.object({ token: BotToken.optional(), chat: ChatId });
 
 const DrawingBody = z.object({
   symbol: SymbolName,
@@ -90,6 +96,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (error instanceof z.ZodError) {
       return reply.code(400).send({ error: error.issues[0]?.message ?? 'Check the values and try again' });
     }
+    if (error instanceof TelegramProblem) return reply.code(400).send({ error: error.message });
     const status = error.statusCode ?? 500;
     if (status >= 500 && !(error instanceof Refusal)) console.error(error);
     return reply
@@ -184,7 +191,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const userId = who(request);
     const rev = `${boot}:${engine.revision(userId)}`;
     const [users, drawings, events] = await Promise.all([
-      db.query('select username, telegram_chat, watchlist from users where id = $1', [userId]),
+      db.query('select * from users where id = $1', [userId]),
       db.query(
         `select d.id, d.symbol, d.kind, d.t1, d.p1, d.t2, d.p2, d.extend, d.color, d.locked, d.timeframe,
                 a.status, a.note, a.armed_at, a.hit_at
@@ -202,7 +209,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       username: users[0].username,
       /** null: this account has no list yet, the app sends the one it has. */
       watchlist: users[0].watchlist ? JSON.parse(users[0].watchlist) : null,
-      telegram: { available: telegram.enabled, connected: Boolean(users[0].telegram_chat) },
+      telegram: {
+        available: telegram.enabled,
+        connected: Boolean(users[0].telegram_chat),
+        /** Set when alerts go through the person's own bot. The token itself never leaves the server. */
+        bot: users[0].telegram_bot ? users[0].telegram_bot_name : null,
+        chat: users[0].telegram_chat,
+        name: users[0].telegram_chat_name,
+        problem: users[0].telegram_problem,
+      },
       drawings: drawings.map(({ status, note, armed_at, hit_at, ...line }) => ({
         ...line,
         alert: status ? { status, note, armedAt: armed_at, hitAt: hit_at } : null,
@@ -374,16 +389,54 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.post('/api/telegram/check', async (request) => {
     const userId = who(request);
-    if (!telegram.enabled) return { connected: false };
-    await telegram.readLinks();
+    if (telegram.enabled) await telegram.readLinks();
     const [user] = await db.query('select telegram_chat from users where id = $1', [userId]);
     if (user?.telegram_chat) engine.touch(userId);
     return { connected: Boolean(user?.telegram_chat) };
   });
 
+  const perPerson = new Limiter(30, 10 * 60_000);
+  const mayAsk = (userId: string) => {
+    if (!perPerson.allow(userId)) throw new Refusal(429, 'Too many tries. Wait 10 minutes and try again');
+  };
+  const savedToken = async (userId: string): Promise<string> => {
+    const token = await telegram.tokenOf(userId);
+    if (!token) throw new Refusal(400, 'Type the bot token first');
+    return token;
+  };
+
+  /** Use your own bot, and choose who gets the alerts. */
+  app.put('/api/telegram', async (request) => {
+    const userId = who(request);
+    const { token, chat } = OwnBot.parse(request.body);
+    mayAsk(userId);
+    await telegram.useOwn(userId, token ?? (await savedToken(userId)), chat);
+    engine.touch(userId);
+    return { ok: true };
+  });
+
+  app.post('/api/telegram/people', async (request) => {
+    const userId = who(request);
+    const { token } = OwnBot.pick({ token: true }).parse(request.body);
+    mayAsk(userId);
+    return telegram.people(token ?? (await savedToken(userId)));
+  });
+
+  app.post('/api/telegram/test', async (request) => {
+    const userId = who(request);
+    mayAsk(userId);
+    await telegram.test(userId);
+    engine.touch(userId);
+    return { ok: true };
+  });
+
   app.delete('/api/telegram', async (request) => {
     const userId = who(request);
-    await db.query('update users set telegram_chat = null, telegram_code = null where id = $1', [userId]);
+    await db.query(
+      `update users set telegram_chat = null, telegram_chat_name = null, telegram_code = null,
+              telegram_bot = null, telegram_bot_name = null, telegram_problem = null where id = $1`,
+      [userId],
+    );
     engine.touch(userId);
     return { ok: true };
   });

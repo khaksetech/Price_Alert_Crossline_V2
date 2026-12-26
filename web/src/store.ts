@@ -20,6 +20,19 @@ export interface Confirm {
   run: () => void;
 }
 
+export interface TelegramState {
+  /** The server has a bot that everyone can use. */
+  available: boolean;
+  connected: boolean;
+  /** Name of the person's own bot. null: the bot of the server is used. */
+  bot: string | null;
+  /** Who gets the alerts. */
+  chat: string | null;
+  name: string | null;
+  /** Why the last alert could not be sent. */
+  problem: string | null;
+}
+
 export type View = 'home' | 'chart' | 'watchlist' | 'price' | 'lines' | 'logs';
 
 export interface State {
@@ -41,7 +54,7 @@ export interface State {
   selected: string | null;
   /** A past moment the chart should scroll to. */
   focus: { symbol: string; time: number } | null;
-  user: { username: string; telegram: { available: boolean; connected: boolean } } | null;
+  user: { username: string; telegram: TelegramState } | null;
   signedIn: boolean;
   /**
    * waking: Render is starting. checking: it is connecting to live prices.

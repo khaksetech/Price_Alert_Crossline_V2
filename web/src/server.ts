@@ -8,7 +8,7 @@
 import { API_URL } from './config';
 import { duration, hitText, coinName, price , type Side } from './format';
 import { load, save } from './saved';
-import { FIRST_COINS, getState, setState, toast } from './store';
+import { FIRST_COINS, getState, setState, toast, type TelegramState } from './store';
 import type { Drawing, HitEvent } from './types';
 
 export class ServerError extends Error {
@@ -124,7 +124,7 @@ interface Everything {
   username: string;
   /** null: nothing saved in the account yet. Missing: the server is older than this app. */
   watchlist?: string[] | null;
-  telegram: { available: boolean; connected: boolean };
+  telegram: TelegramState;
   drawings: Drawing[];
   events: HitEvent[];
 }
@@ -287,6 +287,16 @@ export const telegramCheck = () =>
   call<{ connected: boolean }>('POST', '/api/telegram/check').then((r) => r.connected);
 export async function telegramStop(): Promise<void> {
   await patient('DELETE', '/api/telegram');
+  await refresh();
+}
+export async function telegramSave(token: string, chat: string): Promise<void> {
+  await patient('PUT', '/api/telegram', { ...(token && { token }), chat });
+  await refresh();
+}
+export const telegramPeople = (token: string) =>
+  patient<{ bot: string; people: { id: string; name: string }[] }>('POST', '/api/telegram/people', token ? { token } : {});
+export async function telegramTest(): Promise<void> {
+  await patient('POST', '/api/telegram/test', {});
   await refresh();
 }
 export const reload = () => refresh();
