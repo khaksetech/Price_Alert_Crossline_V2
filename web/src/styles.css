@@ -1570,10 +1570,101 @@ dialog.confirm {
 }
 
 /* ----------------------------------------------------------- small screens */
-@media (max-width: 1239px) {
+@media (max-width: 999px), (max-width: 1239px) and (orientation: portrait) {
   .side-card,
   .panel-toggle.panel-toggle {
     display: none;
+  }
+}
+/* A tablet held horizontally: the same three columns as on a computer, only tighter. */
+@media (min-width: 1000px) and (max-width: 1239px) and (orientation: landscape) {
+  .sidebar {
+    width: 184px;
+    padding: 14px 9px;
+  }
+  .brand {
+    padding: 0 5px 14px;
+  }
+  .nav-item {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    padding: 5px 6px;
+    font-size: 13px;
+  }
+  .sidebar-status {
+    padding: 10px;
+    gap: 9px;
+  }
+  .main-area {
+    margin-left: 184px;
+  }
+  .page-header {
+    height: 60px;
+    padding: 0 14px;
+  }
+  .page-header h1 {
+    font-size: 19px;
+  }
+  .page-content.chart {
+    height: calc(100dvh - 60px);
+    padding: 10px;
+  }
+  .chart-page {
+    gap: 9px;
+  }
+  .chart-header {
+    gap: 10px;
+    padding: 7px 12px 7px 8px;
+  }
+  .chart-quote strong {
+    font-size: 18px;
+  }
+  .side-card {
+    width: 236px;
+  }
+  .side-head {
+    padding: 8px;
+  }
+  .side-head .segmented button {
+    padding: 0 9px;
+  }
+  .side-body {
+    padding: 8px 8px 12px;
+  }
+  .chart-toolbar {
+    gap: 7px;
+    padding: 7px 8px;
+  }
+  .segmented.timeframes {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 408px;
+  }
+  .segmented.timeframes button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0;
+  }
+  .segmented.draw-tools button {
+    min-width: 0;
+    width: 32px;
+    min-height: 36px;
+    padding: 0;
+  }
+}
+@media (min-width: 1000px) and (max-width: 1079px) and (orientation: landscape) {
+  .segmented.timeframes button {
+    font-size: 12px;
+  }
+  .segmented.draw-tools button {
+    width: 29px;
+  }
+}
+/* Safari zooms into the page when the letters of a field are smaller than this. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
   }
 }
 @media (max-width: 940px) {

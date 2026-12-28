@@ -81,7 +81,6 @@ export interface State {
   toasts: Toast[];
 }
 
-const wide = typeof window !== 'undefined' && window.innerWidth >= 1240;
 export const COLORS = ['#78b7ff', '#b99cff', '#ff9ac2', '#8fd0c0'];
 /** Price alerts have their own colors: up and down. */
 export const ALERT_COLORS = { above: '#5fd6a3', below: '#ff8a95' };
@@ -112,7 +111,8 @@ let state: State = {
   linesTab: load<'all' | 'alerts'>('linesTab', 'all'),
   theme: load<'dark' | 'light'>('theme', 'dark'),
   color: COLORS.includes(savedColor) ? savedColor : COLORS[0],
-  panel: wide ? 'watchlist' : null,
+  // Screens that are too small for it hide it in the styles, so it is there after turning a tablet.
+  panel: 'watchlist',
   watchlist: load('watchlist', FIRST_COINS),
   // The last known lines appear at once, even while the server is still waking.
   drawings: load<Drawing[]>('drawings', []),
