@@ -28,6 +28,8 @@ function readColors(): ChartColors {
     down: get('down'),
     volumeUp: get('volume-up'),
     volumeDown: get('volume-down'),
+    profileBuy: get('profile-buy'),
+    profileSell: get('profile-sell'),
     price: get('price-line'),
     cross: get('cross'),
     label: get('cross-label'),

@@ -31,6 +31,8 @@ export interface ChartColors {
   down: string;
   volumeUp: string;
   volumeDown: string;
+  profileBuy: string;
+  profileSell: string;
   /** The dashed line at the current price. */
   price: string;
   cross: string;
@@ -140,7 +142,7 @@ export class ChartController {
     });
     this.candles.attachPrimitive(this.minutes);
     this.candles.attachPrimitive(this.trades);
-    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', up: '', down: '', text: '', inks: {} });
+    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', up: '', down: '', profileBuy: '', profileSell: '', text: '', inks: {} });
     this.candles.attachPrimitive(this.layer);
     this.layer.countdown = () => {
       const last = this.bars.at(-1);
@@ -219,6 +221,8 @@ export class ChartController {
       onLine: colors.onLine,
       up: colors.up,
       down: colors.down,
+      profileBuy: colors.profileBuy,
+      profileSell: colors.profileSell,
       text: colors.text,
       inks: colors.inks,
     };

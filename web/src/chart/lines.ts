@@ -29,6 +29,9 @@ export interface LineStyle {
   onLine: string;
   up: string;
   down: string;
+  /** Bars of a volume profile. Not green and red, so they don't look like candles. */
+  profileBuy: string;
+  profileSell: string;
   /** Quiet text and thin borders. */
   text: string;
   /** Darker versions of line colors, for a light background. */
@@ -211,7 +214,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     else this.drawLine(ctx, this.draft, null);
   }
 
-  /** The bars of every volume profile: bought in green, then sold in red. Outside the value area they are pale. */
+  /** The bars of every volume profile: bought first, then sold. Outside the value area they are pale. */
   private drawVolumes(ctx: CanvasRenderingContext2D): void {
     for (const line of this.draft ? [...this.drawings, this.draft] : this.drawings) {
       if (line.kind !== 'profile') continue;
@@ -231,9 +234,9 @@ export class LineLayer implements ISeriesPrimitive<Time> {
         const height = Math.max(1, bottom - top - (bottom - top > 4 ? 1 : 0));
         const scale = (bars.right - bars.left) / most;
         ctx.globalAlpha = i >= area[0] && i <= area[1] ? 0.62 : 0.28;
-        ctx.fillStyle = rough ? this.style.text : this.style.up;
+        ctx.fillStyle = rough ? this.style.text : this.style.profileBuy;
         ctx.fillRect(bars.left, top, bought * scale, height);
-        ctx.fillStyle = rough ? this.style.text : this.style.down;
+        ctx.fillStyle = rough ? this.style.text : this.style.profileSell;
         ctx.fillRect(bars.left + bought * scale, top, sold * scale, height);
       });
       ctx.restore();

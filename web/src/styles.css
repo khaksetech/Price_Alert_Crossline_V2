@@ -36,6 +36,8 @@
   --down: #f45b69;
   --volume-up: rgba(57, 217, 138, 0.2);
   --volume-down: rgba(244, 91, 105, 0.18);
+  --profile-buy: #38bdf8;
+  --profile-sell: #a366f5;
   --price-line: #e8bd56;
   --cross: rgba(232, 218, 178, 0.4);
   --cross-label: #4a4532;
@@ -80,6 +82,8 @@
   --down: #d1404f;
   --volume-up: rgba(27, 148, 96, 0.22);
   --volume-down: rgba(209, 64, 79, 0.2);
+  --profile-buy: #0a84c6;
+  --profile-sell: #8b3fe0;
   --price-line: #a97b12;
   --cross: rgba(90, 76, 36, 0.45);
   --cross-label: #5b522f;
