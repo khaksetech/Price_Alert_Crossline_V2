@@ -13,6 +13,7 @@ const paths = {
   horizontal: 'M3 12h6M15 12h6M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
   rect: 'M4.5 6.5h15v11h-15z',
   range: 'M4 4h16M4 20h16M12 7.5v9M9 10l3-3 3 3M9 14l3 3 3-3',
+  profile: 'M4 3.5v17M4 6h6M4 10h15M4 14h10M4 18h5',
   down: 'M7 10l5 5 5-5',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   magnet: 'M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4zM5 8h4M15 8h4',

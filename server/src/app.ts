@@ -43,7 +43,7 @@ const OwnBot = z.object({ token: BotToken.optional(), chat: ChatId });
 
 const DrawingBody = z.object({
   symbol: SymbolName,
-  kind: z.enum(['horizontal', 'trend', 'above', 'below', 'rect', 'range']),
+  kind: z.enum(['horizontal', 'trend', 'above', 'below', 'rect', 'range', 'profile']),
   t1: Time,
   p1: Price,
   t2: Time,
@@ -318,7 +318,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const drawing = await db.tx(async (query) => {
       const [d] = await query('select * from drawings where id = $1 and user_id = $2', [id, userId]);
       if (!d) throw new Refusal(404, 'This line no longer exists');
-      if (isBox(d as Line)) throw new Refusal(400, 'Rectangles and price ranges have no alert');
+      if (isBox(d as Line)) throw new Refusal(400, 'Shapes have no alert');
       if (d.kind === 'trend' && !d.extend && d.t2 <= from) {
         throw new Refusal(400, 'This trend line has already ended. Turn on “Extend right” first');
       }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { boxText, duration, isPriceAlert, lineName, price, sideOf, swatchOf, when } from '../format';
+import type { Profile } from '../chart/profile';
+import { boxText, duration, isPriceAlert, lineName, money, price, sideOf, swatchOf, when } from '../format';
 import { hasEnded, isBox, levelNow } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
 import { COLORS, getState, setState, useStore } from '../store';
@@ -7,7 +8,11 @@ import type { Drawing } from '../types';
 import { deleteLine } from './confirm';
 import { Icon } from './icons';
 
-function describe(line: Drawing, digits: number, saving: boolean): string {
+function describe(line: Drawing, digits: number, saving: boolean, profile?: Profile): string {
+  if (line.kind === 'profile') {
+    if (!profile) return 'Loading the volume from Binance';
+    return `Most traded at ${price(profile.poc, digits)}. In total ${money(profile.total, line.symbol)}, ${Math.round(profile.buying * 100)}% buying`;
+  }
   if (line.kind === 'range') return `${boxText(line, digits)}${line.t1 === line.t2 ? '' : ` in ${duration(Math.abs(line.t2 - line.t1))}`}`;
   if (line.kind === 'rect') return boxText(line, digits);
   const alert = line.alert;
@@ -26,7 +31,7 @@ function describe(line: Drawing, digits: number, saving: boolean): string {
 }
 
 /** Replaces the help text under the chart when a line is selected. */
-export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
+export function LineBar({ line, digits, profile }: { line: Drawing; digits: number; profile?: Profile }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(line.alert?.note ?? '');
   const armed = line.alert?.status === 'active';
@@ -55,16 +60,16 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   }
 
   return (
-    <section className={`inspector${isBox(line) ? ' shape' : ''}`} aria-label="Selected line">
+    <section className={`inspector${isBox(line) ? ' shape' : ''}${line.kind === 'profile' ? ' long' : ''}`} aria-label="Selected line">
       <span className="line-swatch" style={{ background: swatchOf(line) }} />
       <div className="inspector-copy">
         <strong>
           {isPriceAlert(line) ? 'Price alert' : lineName(line)}
           {line.locked && ' (locked)'}
         </strong>
-        <small>{describe(line, digits, saving)}</small>
+        <small>{describe(line, digits, saving, profile)}</small>
       </div>
-      <span className="swatches" hidden={isPriceAlert(line) || line.kind === 'range'}>
+      <span className="swatches" hidden={isPriceAlert(line) || line.kind === 'range' || line.kind === 'profile'}>
         {COLORS.map((color) => (
           <button
             key={color}

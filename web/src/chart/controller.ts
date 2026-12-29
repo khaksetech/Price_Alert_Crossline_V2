@@ -17,10 +17,11 @@ import { serverTime } from '../server';
 import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
 import { BigTradeLayer, TradeFeed, type BigTrade } from './bigTrades';
 import { MinuteFeed, StrongMinuteLayer, type StrongMinute } from './strongMinutes';
-import { boxOf, CORNERS, distanceTo, distanceToBox, handlesOf, isInside, LineLayer, shapeOf, type Projection } from './lines';
+import { barsOf, boxOf, CORNERS, distanceTo, distanceToBox, handlesOf, isInside, LineLayer, shapeOf, type Projection } from './lines';
+import { buildProfile, ProfileFeed, type Profile } from './profile';
 
-/** trend keeps going to the right. segment stops at its second point. range measures a price move. */
-export type Tool = 'cursor' | 'trend' | 'segment' | 'horizontal' | 'rect' | 'range';
+/** trend keeps going to the right. segment stops at its second point. range measures a price move, profile the volume at each price. */
+export type Tool = 'cursor' | 'trend' | 'segment' | 'horizontal' | 'rect' | 'range' | 'profile';
 
 export interface ChartColors {
   background: string;
@@ -53,6 +54,8 @@ export interface ChartEvents {
   onState(state: 'loading' | 'ready' | 'error'): void;
   /** The mark under the pointer, and where it is. */
   onMark(mark: Mark | null): void;
+  /** The numbers of a volume profile have loaded. */
+  onProfiles(profiles: Record<string, Profile>): void;
 }
 
 /** Too thin to see. A price range may start and end on the same candle. */
@@ -78,6 +81,7 @@ export class ChartController {
   private readonly layer: LineLayer;
   private readonly trades: BigTradeLayer;
   private readonly minutes: StrongMinuteLayer;
+  private readonly profiles: ProfileFeed;
   private pointed: string | null = null;
   /** The chart was removed: nothing may draw on it anymore. */
   private gone = false;
@@ -136,13 +140,17 @@ export class ChartController {
     });
     this.candles.attachPrimitive(this.minutes);
     this.candles.attachPrimitive(this.trades);
-    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', up: '', down: '', inks: {} });
+    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', up: '', down: '', text: '', inks: {} });
     this.candles.attachPrimitive(this.layer);
     this.layer.countdown = () => {
       const last = this.bars.at(-1);
       return last ? { price: last.close, text: clock(untilClose(last.time, this.interval, serverTime())) } : null;
     };
     this.ticker = setInterval(() => this.layer.refresh(), 1000);
+    this.profiles = new ProfileFeed(serverTime, () => {
+      this.tellProfiles();
+      this.layer.refresh();
+    });
     this.setColors(colors);
 
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
@@ -163,6 +171,7 @@ export class ChartController {
     this.stopStream();
     this.trades.feed?.stop();
     this.minutes.feed?.stop();
+    this.profiles.stop();
     clearInterval(this.ticker);
     this.stopListening.abort();
     this.chart.remove();
@@ -210,6 +219,7 @@ export class ChartController {
       onLine: colors.onLine,
       up: colors.up,
       down: colors.down,
+      text: colors.text,
       inks: colors.inks,
     };
     this.minutes.colors = this.trades.colors = { buy: colors.up, sell: colors.down };
@@ -397,7 +407,39 @@ export class ChartController {
     format: (price) => price.toFixed(this.digits),
     bars: (a, b) => Math.round(Math.abs((this.indexOf(b) ?? 0) - (this.indexOf(a) ?? 0))),
     digits: () => this.digits,
+    spacing: () => this.scale()?.[1] ?? 0,
+    profile: (line) => this.profiles.get({ ...line, symbol: this.symbol }) ?? this.roughProfile(line.t1, line.t2),
   };
+
+  /** From the candles on the chart: ready at once, for drawing and moving. */
+  private roughProfile(t1: number, t2: number): Profile | null {
+    const step = STEP[this.interval];
+    const first = Math.max(0, Math.floor(this.indexOf(t1) ?? 0));
+    const candles = this.bars.slice(first, Math.max(first, Math.ceil(this.indexOf(t2) ?? 0) + 1));
+    // The chart does not know who bought. Half and half is never shown: a rough profile has one color.
+    return buildProfile(candles.map((b) => ({ ...b, bought: b.volume / 2, total: b.volume * b.close })), step, t1, t2, true);
+  }
+
+  private tellProfiles(): void {
+    const found: Record<string, Profile> = {};
+    for (const d of this.layer.drawings) {
+      const profile = d.kind === 'profile' && this.profiles.get(d);
+      if (profile) found[d.id] = profile;
+    }
+    this.events.onProfiles(found);
+  }
+
+  /** Where one candle ends and the next one starts, nearest to a pixel. */
+  private edgeAt(x: number): number | null {
+    const scale = this.scale();
+    return scale && this.timeOf(Math.round((x - scale[0]) / scale[1] + 0.5));
+  }
+
+  /** A profile with its prices. It must start before the newest candle ends, or there is nothing to count. */
+  private withPrices(line: Line): Line | null {
+    const profile = line.t1 < line.t2 ? this.roughProfile(line.t1, line.t2) : null;
+    return profile && { ...line, p1: this.roundPrice(profile.low), p2: this.roundPrice(profile.high) };
+  }
 
   private roundPrice(price: number): number {
     return Number((Math.max(1, Math.round(price / this.tick)) * this.tick).toFixed(this.digits));
@@ -479,6 +521,8 @@ export class ChartController {
     const held = this.grip?.moved ? this.layer.drawings.find((d) => d.id === this.grip!.id) : undefined;
     this.layer.drawings = held ? drawings.map((d) => (d.id === held.id ? held : d)) : drawings;
     this.layer.selected = selected;
+    if (!this.gone) this.profiles.follow(drawings.filter((d) => d.kind === 'profile'));
+    this.tellProfiles();
     this.layer.refresh();
   }
 
@@ -559,7 +603,9 @@ export class ChartController {
   private around(x: number, y: number): Drawing | null {
     let best: { drawing: Drawing; size: number } | null = null;
     for (const drawing of this.layer.drawings) {
-      const box = isBox(drawing) ? boxOf(drawing, this.projection) : null;
+      const whole = isBox(drawing) ? boxOf(drawing, this.projection) : null;
+      // A profile can fill the whole chart, so only its bars count.
+      const box = whole && drawing.kind === 'profile' ? barsOf(whole) : whole;
       if (!box || !isInside(box, x, y)) continue;
       const size = (box.right - box.left) * (box.bottom - box.top);
       if (!best || size < best.size) best = { drawing, size };
@@ -645,8 +691,17 @@ export class ChartController {
     const origin = this.pointAt(grip.x, grip.y);
     if (!point || !origin) return;
     grip.moved = true;
-    const line = { ...grip.start };
-    if (line.kind !== 'trend' && !isBox(line)) {
+    let line: Line = { ...grip.start };
+    if (line.kind === 'profile') {
+      const edge = this.edgeAt(x);
+      if (edge === null) return;
+      const by = point.time - origin.time;
+      if (grip.part !== 1) line.t1 = grip.part === 'all' ? line.t1 + by : edge;
+      if (grip.part !== 0) line.t2 = grip.part === 'all' ? line.t2 + by : edge;
+      const priced = this.withPrices(line);
+      if (!priced) return;
+      line = priced;
+    } else if (line.kind !== 'trend' && !isBox(line)) {
       line.p1 = line.p2 = point.price;
     } else if (grip.part === 'all') {
       const dt = point.time - origin.time;
@@ -670,6 +725,12 @@ export class ChartController {
   /** The line or shape from the first click to this point. */
   private lineTo(point: { time: number; price: number }): Line | null {
     const a = this.anchor!;
+    if (this.tool === 'profile') {
+      // Both candles are inside, also when it is the same one.
+      const t1 = Math.min(a.time, point.time);
+      const t2 = Math.max(a.time, point.time) + STEP[this.interval];
+      return this.withPrices({ kind: 'profile', t1, p1: 0, t2, p2: 0, extend: false });
+    }
     if (this.tool === 'rect' || this.tool === 'range') {
       const box: Line = { kind: this.tool, t1: a.time, p1: a.price, t2: point.time, p2: point.price, extend: false };
       return isFlat(box) ? null : box;

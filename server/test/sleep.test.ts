@@ -432,9 +432,9 @@ test('the watchlist belongs to the account and two devices can change it togethe
   assert.deepEqual(await list(), [], 'an empty list stays empty');
 });
 
-test('rectangles and price ranges are saved as drawn and have no alert', async () => {
+test('rectangles, price ranges and volume profiles are saved as drawn and have no alert', async () => {
   const at = Date.UTC(2026, 0, 5);
-  for (const kind of ['rect', 'range']) {
+  for (const kind of ['rect', 'range', 'profile']) {
     // From right to left and down: the order says which way was measured.
     const shape = { symbol: 'BTCUSDT', kind, t1: at + 7_200_000, p1: 120, t2: at, p2: 90, extend: false, color: '#3366cc' };
     const id = randomUUID();

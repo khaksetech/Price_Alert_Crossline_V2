@@ -25,9 +25,10 @@ export interface Line {
   /**
    * horizontal and trend are drawn lines: any touch counts.
    * above and below are price alerts at p1: price must come from the other side.
-   * rect and range are shapes with two corners. They have no alert.
+   * rect and range are shapes with two corners. profile is the volume at each price from t1 up to t2.
+   * Shapes have no alert.
    */
-  kind: 'horizontal' | 'trend' | 'above' | 'below' | 'rect' | 'range';
+  kind: 'horizontal' | 'trend' | 'above' | 'below' | 'rect' | 'range' | 'profile';
   t1: number;
   p1: number;
   t2: number;
@@ -38,8 +39,8 @@ export interface Line {
   timeframe?: Timeframe | null;
 }
 
-/** A rectangle, or the measurement of a price range. */
-export const isBox = (line: Pick<Line, 'kind'>) => line.kind === 'rect' || line.kind === 'range';
+/** A rectangle, a measured price range or a volume profile. */
+export const isBox = (line: Pick<Line, 'kind'>) => line.kind === 'rect' || line.kind === 'range' || line.kind === 'profile';
 
 /** Price of the line at a moment in time. */
 export function priceAt(line: Line, t: number): number {

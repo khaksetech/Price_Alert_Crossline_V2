@@ -17,7 +17,13 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { tool: 'rect', icon: 'rect', label: 'Rectangle' },
     ],
   },
-  { title: 'Measure', items: [{ tool: 'range', icon: 'range', label: 'Price range' }] },
+  {
+    title: 'Measure',
+    items: [
+      { tool: 'range', icon: 'range', label: 'Price range' },
+      { tool: 'profile', icon: 'profile', label: 'Volume profile' },
+    ],
+  },
 ];
 const ALL = GROUPS.flatMap((g) => g.items);
 

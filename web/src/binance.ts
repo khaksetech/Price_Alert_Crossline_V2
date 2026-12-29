@@ -77,23 +77,53 @@ export interface Minute {
   bought: number;
 }
 
-/** One-minute totals from one moment to another, oldest first. One request for every 1000 minutes. */
-export async function loadMinutes(symbol: string, from: number, to: number): Promise<Minute[]> {
-  const block = 1000 * STEP['1m'];
+type Row = (string | number)[];
+
+/** Raw candles that open from one moment up to another, oldest first. One request for every 1000. */
+async function rowsBetween(symbol: string, interval: IntervalName, from: number, to: number): Promise<Row[]> {
+  const block = 1000 * STEP[interval];
   const starts: number[] = [];
   for (let start = from; start < to; start += block) starts.push(start);
   const pages = await Promise.all(
     starts.map((start) =>
-      get<(string | number)[][]>(sideOf(symbol), 'klines', {
+      get<Row[]>(sideOf(symbol), 'klines', {
         symbol: plainName(symbol),
-        interval: '1m',
+        interval,
         startTime: String(start),
-        endTime: String(start + block - 1),
+        endTime: String(Math.min(start + block, to) - 1),
         limit: '1000',
       }),
     ),
   );
-  return pages.flat().map((r) => ({ time: +r[0], total: +r[7], bought: +r[10] }));
+  return pages.flat();
+}
+
+/** One-minute totals from one moment to another. */
+export async function loadMinutes(symbol: string, from: number, to: number): Promise<Minute[]> {
+  return (await rowsBetween(symbol, '1m', from, to)).map((r) => ({ time: +r[0], total: +r[7], bought: +r[10] }));
+}
+
+/** What a volume profile needs from a candle. */
+export interface Candle {
+  time: number;
+  high: number;
+  low: number;
+  /** In coins, and the part bought by people who did not want to wait. */
+  volume: number;
+  bought: number;
+  /** In USDT (or whatever the coin is priced in). */
+  total: number;
+}
+
+export async function loadCandles(symbol: string, interval: IntervalName, from: number, to: number): Promise<Candle[]> {
+  return (await rowsBetween(symbol, interval, from, to)).map((r) => ({
+    time: +r[0],
+    high: +r[2],
+    low: +r[3],
+    volume: +r[5],
+    bought: +r[9],
+    total: +r[7],
+  }));
 }
 
 interface CoinInfo {

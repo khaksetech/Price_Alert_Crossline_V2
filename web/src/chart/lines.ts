@@ -2,6 +2,7 @@ import type { ISeriesPrimitive, IPrimitivePaneView, ISeriesPrimitiveAxisView, Ti
 import { duration, rangeText } from '../format';
 import { isBox, levelNow, priceAt, type Line } from '../line';
 import type { Drawing } from '../types';
+import type { Profile } from './profile';
 
 /** Turns times and prices into pixels. The chart controller provides it. */
 export interface Projection {
@@ -13,6 +14,10 @@ export interface Projection {
   /** How many candles lie between two moments. */
   bars(a: number, b: number): number;
   digits(): number;
+  /** Pixels from one candle to the next. */
+  spacing(): number;
+  /** The volume at each price of a volume profile. */
+  profile(line: Line): Profile | null;
 }
 
 export interface LineStyle {
@@ -24,6 +29,8 @@ export interface LineStyle {
   onLine: string;
   up: string;
   down: string;
+  /** Quiet text and thin borders. */
+  text: string;
   /** Darker versions of line colors, for a light background. */
   inks: Record<string, string>;
 }
@@ -50,8 +57,27 @@ export interface Box {
 /** A price range that is this narrow still needs room for its arrow. */
 const MIN_RANGE = 28;
 
-/** The pixels a rectangle or price range covers. */
+/** A volume profile goes from the left side of its first candle to the right side of its last one. */
+function profileBox(line: Line, at: Projection): Box | null {
+  const profile = at.profile(line);
+  const x1 = at.x(line.t1);
+  const x2 = at.x(line.t2);
+  const top = at.y(profile?.high ?? line.p2);
+  const bottom = at.y(profile?.low ?? line.p1);
+  if (x1 === null || x2 === null || top === null || bottom === null) return null;
+  const half = at.spacing() / 2;
+  return { left: x1 - half, right: x2 - half, top, bottom };
+}
+
+/** The part of a volume profile that its bars may fill. */
+export function barsOf(box: Box): Box {
+  const width = box.right - box.left;
+  return { ...box, right: box.left + Math.max(width * 0.4, Math.min(width, 90)) };
+}
+
+/** The pixels a shape covers. */
 export function boxOf(line: Line, at: Projection): Box | null {
+  if (line.kind === 'profile') return profileBox(line, at);
   const x1 = at.x(line.t1);
   const x2 = at.x(line.t2);
   const y1 = at.y(line.p1);
@@ -114,6 +140,13 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     public style: LineStyle,
   ) {
     this.views = [
+      {
+        // Behind the candles.
+        zOrder: () => 'bottom',
+        renderer: () => ({
+          draw: (target) => target.useMediaCoordinateSpace(({ context }) => this.drawVolumes(context)),
+        }),
+      },
       {
         zOrder: () => 'top',
         renderer: () => ({
@@ -178,7 +211,95 @@ export class LineLayer implements ISeriesPrimitive<Time> {
     else this.drawLine(ctx, this.draft, null);
   }
 
+  /** The bars of every volume profile: bought in green, then sold in red. Outside the value area they are pale. */
+  private drawVolumes(ctx: CanvasRenderingContext2D): void {
+    for (const line of this.draft ? [...this.drawings, this.draft] : this.drawings) {
+      if (line.kind !== 'profile') continue;
+      const profile = this.at.profile(line);
+      const box = boxOf(line, this.at);
+      if (!profile || !box || box.right < 0 || box.left > this.at.width()) continue;
+      const { rows, most, area, low, high, rough } = profile;
+      const bars = barsOf(box);
+      ctx.save();
+      ctx.fillStyle = this.style.text;
+      ctx.globalAlpha = 0.07;
+      ctx.fillRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+      rows.forEach(({ bought, sold }, i) => {
+        const top = this.at.y(low + ((high - low) * (i + 1)) / rows.length);
+        const bottom = this.at.y(low + ((high - low) * i) / rows.length);
+        if (top === null || bottom === null) return;
+        const height = Math.max(1, bottom - top - (bottom - top > 4 ? 1 : 0));
+        const scale = (bars.right - bars.left) / most;
+        ctx.globalAlpha = i >= area[0] && i <= area[1] ? 0.62 : 0.28;
+        ctx.fillStyle = rough ? this.style.text : this.style.up;
+        ctx.fillRect(bars.left, top, bought * scale, height);
+        ctx.fillStyle = rough ? this.style.text : this.style.down;
+        ctx.fillRect(bars.left + bought * scale, top, sold * scale, height);
+      });
+      ctx.restore();
+    }
+  }
+
+  /** The most traded price, the value area and the two sides that can be moved. */
+  private drawProfile(ctx: CanvasRenderingContext2D, line: Draft, saved: Drawing | null): void {
+    const box = boxOf(line, this.at);
+    if (!box || box.right < 0 || box.left > this.at.width()) return;
+    const profile = this.at.profile(line);
+    const strong = !saved || saved.id === this.selected || saved.id === this.hovered;
+    ctx.save();
+    ctx.strokeStyle = this.style.text;
+    ctx.globalAlpha = strong ? 1 : 0.4;
+    ctx.lineWidth = strong ? 1.5 : 1;
+    ctx.beginPath();
+    for (const x of [box.left, box.right]) {
+      ctx.moveTo(x, box.top);
+      ctx.lineTo(x, box.bottom);
+    }
+    ctx.stroke();
+    if (profile) {
+      ctx.globalAlpha = 1;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'middle';
+      const levels = [
+        { name: 'POC', price: profile.poc, main: true },
+        { name: 'VAH', price: profile.vah, main: false },
+        { name: 'VAL', price: profile.val, main: false },
+      ];
+      const used: number[] = [];
+      for (const { name, price, main } of levels) {
+        const y = this.at.y(price);
+        if (y === null) continue;
+        ctx.strokeStyle = ctx.fillStyle = main ? this.style.price : this.style.text;
+        ctx.lineWidth = main ? 2 : 1.2;
+        ctx.setLineDash(main ? [] : [4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(box.left, y);
+        ctx.lineTo(box.right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // No room for two texts on top of each other.
+        if (used.some((u) => Math.abs(u - y) < 14)) continue;
+        used.push(y);
+        const text = `${name} ${this.at.format(price)}`;
+        const width = ctx.measureText(text).width;
+        // Beside the profile, or inside it and above the line when the chart ends there.
+        const beside = box.right + 6 + width < this.at.width();
+        const x = Math.max(4, beside ? box.right + 6 : Math.min(box.right, this.at.width()) - width - 10);
+        const textY = beside ? y : y - 8;
+        ctx.strokeStyle = this.style.handle;
+        ctx.lineWidth = 4;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(text, x, textY);
+        ctx.fillText(text, x, textY);
+      }
+    }
+    ctx.strokeStyle = this.style.price;
+    if (strong && !saved?.locked) this.drawHandles(ctx, line);
+    ctx.restore();
+  }
+
   private drawBox(ctx: CanvasRenderingContext2D, line: Draft, saved: Drawing | null): void {
+    if (line.kind === 'profile') return this.drawProfile(ctx, line, saved);
     const box = boxOf(line, this.at);
     if (!box || box.right < 0 || box.left > this.at.width()) return;
     const strong = !saved || saved.id === this.selected || saved.id === this.hovered;
@@ -322,6 +443,15 @@ export const CORNERS = [
 ] as const;
 
 export function handlesOf(line: Line, at: Projection): [number, number][] {
+  if (line.kind === 'profile') {
+    const box = boxOf(line, at);
+    if (!box) return [];
+    const middle = (box.top + box.bottom) / 2;
+    return [
+      [box.left, middle],
+      [box.right, middle],
+    ];
+  }
   const points: [number | null, number | null][] = isBox(line)
     ? CORNERS.map(([t, p]) => [at.x(line[t]), at.y(line[p])])
     : line.kind !== 'trend'

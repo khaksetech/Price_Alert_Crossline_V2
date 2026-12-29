@@ -73,9 +73,12 @@ export function boxText(line: Line, digits?: number): string {
   return `${price(Math.min(line.p1, line.p2), digits)} to ${price(Math.max(line.p1, line.p2), digits)}`;
 }
 
-/** Color of a line in lists. A price range is green or red by itself. */
-export const swatchOf = (line: Line & { color: string }) =>
-  line.kind !== 'range' ? line.color : line.p2 >= line.p1 ? 'var(--up)' : 'var(--down)';
+/** Color of a line in lists. Measurements have their own colors. */
+export function swatchOf(line: Line & { color: string }): string {
+  if (line.kind === 'profile') return 'var(--accent)';
+  if (line.kind === 'range') return line.p2 >= line.p1 ? 'var(--up)' : 'var(--down)';
+  return line.color;
+}
 
 type Named = Pick<Line, 'kind' | 'timeframe'> & { extend?: boolean };
 
@@ -85,6 +88,7 @@ export function lineName({ kind, extend = true, timeframe }: Named): string {
   if (kind === 'above' || kind === 'below') return timeframe ? `${timeframe} closes ${kind}` : `Crosses ${kind}`;
   if (kind === 'rect') return 'Rectangle';
   if (kind === 'range') return 'Price range';
+  if (kind === 'profile') return 'Volume profile';
   return kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';
 }
 

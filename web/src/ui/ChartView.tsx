@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { clock, untilClose } from '../bars';
 import { ChartController, type ChartColors, type Mark, type Tool } from '../chart/controller';
 import { coinName, isPriceAlert, pair, percent, price, sideOf } from '../format';
+import type { Profile } from '../chart/profile';
 import type { Line } from '../line';
 import { useQuote } from '../prices';
 import { saveDrawing, serverTime } from '../server';
@@ -43,6 +44,7 @@ const HELP: Record<Tool, string> = {
   segment: 'Click the first point, then the second. The line stops at both points.',
   horizontal: 'Click the price for your line. Press Esc to stop.',
   rect: 'Click one corner, then the opposite corner.',
+  profile: 'Click the first candle, then the last candle. You see how much was traded at each price.',
   range: 'Click the start price, then the end price. You see the move in price and percent.',
 };
 
@@ -94,6 +96,7 @@ export function ChartView() {
   const bigTrades = useStore((s) => s.bigTrades);
   const [sizing, setSizing] = useState(false);
   const [mark, setMark] = useState<Mark | null>(null);
+  const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [base, quoteCoin] = pair(symbol);
 
   useEffect(() => {
@@ -105,6 +108,7 @@ export function ChartView() {
       onLatest: setLatest,
       onState: setStatus,
       onMark: setMark,
+      onProfiles: setProfiles,
     });
     setChart(controller);
     return () => {
@@ -229,7 +233,7 @@ export function ChartView() {
 
         <footer className="chart-foot">
           {line && tool === 'cursor' ? (
-            <LineBar key={line.id} line={line} digits={bar.digits} />
+            <LineBar key={line.id} line={line} digits={bar.digits} profile={profiles[line.id]} />
           ) : (
             <p className={tool === 'cursor' ? '' : 'drawing'}>{HELP[tool]}</p>
           )}

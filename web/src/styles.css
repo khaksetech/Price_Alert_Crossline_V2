@@ -1300,6 +1300,9 @@ input:focus {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.inspector.long small {
+  white-space: normal;
+}
 .inspector-copy strong {
   font-size: 13.5px;
 }
