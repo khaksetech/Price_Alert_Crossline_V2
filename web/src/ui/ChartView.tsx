@@ -9,11 +9,12 @@ import { getState, LIGHT_INKS, setState, useStore } from '../store';
 import { INTERVALS, type Bar, type IntervalName } from '../types';
 import { BigTradesPanel, MarkCard, useBigTrades } from './BigTrades';
 import { deleteLine } from './confirm';
-import { Icon, type IconName } from './icons';
+import { Icon } from './icons';
 import { LineBar } from './LineBar';
-import { needAccount, switchSide, togglePanel } from './nav';
+import { switchSide, togglePanel } from './nav';
 import { SideTabs } from './SideTabs';
 import { SidePanel } from './SidePanel';
+import { ToolMenu } from './ToolMenu';
 
 function readColors(): ChartColors {
   const css = getComputedStyle(document.documentElement);
@@ -36,18 +37,13 @@ function readColors(): ChartColors {
   };
 }
 
-const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
-  { tool: 'cursor', icon: 'cursor', label: 'Select and move' },
-  { tool: 'trend', icon: 'extend', label: 'Trend line' },
-  { tool: 'segment', icon: 'trend', label: 'Fixed trend line' },
-  { tool: 'horizontal', icon: 'horizontal', label: 'Horizontal line' },
-];
-
 const HELP: Record<Tool, string> = {
   cursor: 'Drag to scroll, use the wheel or pinch to zoom. Click a line to change it.',
   trend: 'Click the first point, then the second. The line keeps going to the right.',
   segment: 'Click the first point, then the second. The line stops at both points.',
   horizontal: 'Click the price for your line. Press Esc to stop.',
+  rect: 'Click one corner, then the opposite corner.',
+  range: 'Click the start price, then the end price. You see the move in price and percent.',
 };
 
 function Countdown({ open, interval }: { open: number; interval: IntervalName }) {
@@ -179,43 +175,18 @@ export function ChartView() {
               </button>
             ))}
           </nav>
-          <div className="segmented draw-tools" role="group" aria-label="Drawing tools">
-            {TOOLS.map((t) => (
-              <button
-                key={t.tool}
-                title={t.label}
-                aria-label={t.label}
-                aria-pressed={tool === t.tool}
-                onClick={() => {
-                  if (t.tool === 'cursor' || !needAccount()) setState({ tool: t.tool, selected: null });
-                }}
-              >
-                <Icon name={t.icon} />
-              </button>
-            ))}
-            <button title="Snap to candle prices" aria-label="Snap to candle prices" aria-pressed={magnet} onClick={() => setState({ magnet: !magnet })}>
-              <Icon name="magnet" />
-            </button>
-            <button
-              title="Big trades"
-              aria-label="Big trades"
-              aria-pressed={bigTrades}
-              onClick={() => {
-                setSizing(!bigTrades || !sizing);
+          <div className="toolbar-end">
+            <ToolMenu
+              onBigTrades={() => {
+                setSizing(true);
                 setState({ bigTrades: true });
               }}
-            >
-              <Icon name="bubbles" />
-            </button>
-            <button
-              className="panel-toggle"
-              title="Side panel"
-              aria-label="Side panel"
-              aria-pressed={panel !== null}
-              onClick={() => togglePanel(panel ? null : 'watchlist')}
-            >
-              <Icon name="panel" />
-            </button>
+            />
+            <div className="segmented panel-toggle">
+              <button title="Side panel" aria-label="Side panel" aria-pressed={panel !== null} onClick={() => togglePanel(panel ? null : 'watchlist')}>
+                <Icon name="panel" />
+              </button>
+            </div>
           </div>
         </div>
 

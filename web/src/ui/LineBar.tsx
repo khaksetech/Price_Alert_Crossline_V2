@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { isPriceAlert, lineName, price, sideOf, when } from '../format';
-import { hasEnded, levelNow } from '../line';
+import { boxText, duration, isPriceAlert, lineName, price, sideOf, swatchOf, when } from '../format';
+import { hasEnded, isBox, levelNow } from '../line';
 import { removeAlert, saveDrawing, setAlert } from '../server';
 import { COLORS, getState, setState, useStore } from '../store';
 import type { Drawing } from '../types';
@@ -8,6 +8,8 @@ import { deleteLine } from './confirm';
 import { Icon } from './icons';
 
 function describe(line: Drawing, digits: number, saving: boolean): string {
+  if (line.kind === 'range') return `${boxText(line, digits)}${line.t1 === line.t2 ? '' : ` in ${duration(Math.abs(line.t2 - line.t1))}`}`;
+  if (line.kind === 'rect') return boxText(line, digits);
   const alert = line.alert;
   const level = price(levelNow(line), digits);
   const now = isPriceAlert(line) ? `${lineName(line)} ${level}` : line.kind === 'trend' ? `At ${level} now` : `At ${level}`;
@@ -53,8 +55,8 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
   }
 
   return (
-    <section className="inspector" aria-label="Selected line">
-      <span className="line-swatch" style={{ background: line.color }} />
+    <section className={`inspector${isBox(line) ? ' shape' : ''}`} aria-label="Selected line">
+      <span className="line-swatch" style={{ background: swatchOf(line) }} />
       <div className="inspector-copy">
         <strong>
           {isPriceAlert(line) ? 'Price alert' : lineName(line)}
@@ -62,7 +64,7 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
         </strong>
         <small>{describe(line, digits, saving)}</small>
       </div>
-      <span className="swatches" hidden={isPriceAlert(line)}>
+      <span className="swatches" hidden={isPriceAlert(line) || line.kind === 'range'}>
         {COLORS.map((color) => (
           <button
             key={color}
@@ -87,17 +89,17 @@ export function LineBar({ line, digits }: { line: Drawing; digits: number }) {
       )}
       <button
         className="icon-button"
-        title={line.locked ? 'Unlock this line' : 'Lock this line'}
+        title={line.locked ? 'Unlock' : 'Lock in place'}
         aria-label="Lock this line"
         aria-pressed={line.locked ?? false}
         onClick={() => saveDrawing({ ...line, locked: !line.locked })}
       >
         <Icon name={line.locked ? 'lock' : 'unlock'} />
       </button>
-      <button className="icon-button danger" title="Delete line" aria-label="Delete line" onClick={() => deleteLine(line)}>
+      <button className="icon-button danger" title="Delete" aria-label="Delete line" onClick={() => deleteLine(line)}>
         <Icon name="trash" />
       </button>
-      {armed ? (
+      {isBox(line) ? null : armed ? (
         <button className="button secondary" onClick={() => removeAlert(line.id)}>
           Turn off alert
         </button>

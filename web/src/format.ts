@@ -61,12 +61,30 @@ export function duration(ms: number): string {
   return `${m}m`;
 }
 
+/** "+1,250.00 (+2.05%)", from the first point to the second. */
+export function rangeText({ p1, p2 }: Pick<Line, 'p1' | 'p2'>, digits?: number): string {
+  const change = p2 - p1;
+  return `${change > 0 ? '+' : ''}${price(change, digits)} (${percent((p2 / p1 - 1) * 100)})`;
+}
+
+/** What a shape covers, for lists: "61,000.00 to 62,000.00". */
+export function boxText(line: Line, digits?: number): string {
+  if (line.kind === 'range') return rangeText(line, digits);
+  return `${price(Math.min(line.p1, line.p2), digits)} to ${price(Math.max(line.p1, line.p2), digits)}`;
+}
+
+/** Color of a line in lists. A price range is green or red by itself. */
+export const swatchOf = (line: Line & { color: string }) =>
+  line.kind !== 'range' ? line.color : line.p2 >= line.p1 ? 'var(--up)' : 'var(--down)';
+
 type Named = Pick<Line, 'kind' | 'timeframe'> & { extend?: boolean };
 
 export const isPriceAlert = (line: Pick<Line, 'kind'>) => line.kind === 'above' || line.kind === 'below';
 
 export function lineName({ kind, extend = true, timeframe }: Named): string {
   if (kind === 'above' || kind === 'below') return timeframe ? `${timeframe} closes ${kind}` : `Crosses ${kind}`;
+  if (kind === 'rect') return 'Rectangle';
+  if (kind === 'range') return 'Price range';
   return kind === 'horizontal' ? 'Horizontal line' : extend ? 'Trend line' : 'Fixed trend line';
 }
 

@@ -12,15 +12,15 @@ import {
 import { BarBuilder, clock, sourceOf, untilClose } from '../bars';
 import { loadRows, loadTick, openStream } from '../binance';
 import { plainName, sideOf } from '../format';
-import type { Line } from '../line';
+import { isBox, type Line } from '../line';
 import { serverTime } from '../server';
 import { STEP, type Bar, type Drawing, type IntervalName } from '../types';
 import { BigTradeLayer, TradeFeed, type BigTrade } from './bigTrades';
 import { MinuteFeed, StrongMinuteLayer, type StrongMinute } from './strongMinutes';
-import { distanceTo, handlesOf, LineLayer, shapeOf, type Projection } from './lines';
+import { boxOf, CORNERS, distanceTo, distanceToBox, handlesOf, isInside, LineLayer, shapeOf, type Projection } from './lines';
 
-/** trend keeps going to the right. segment stops at its second point. */
-export type Tool = 'cursor' | 'trend' | 'segment' | 'horizontal';
+/** trend keeps going to the right. segment stops at its second point. range measures a price move. */
+export type Tool = 'cursor' | 'trend' | 'segment' | 'horizontal' | 'rect' | 'range';
 
 export interface ChartColors {
   background: string;
@@ -55,6 +55,9 @@ export interface ChartEvents {
   onMark(mark: Mark | null): void;
 }
 
+/** Too thin to see. A price range may start and end on the same candle. */
+const isFlat = (box: Line) => box.p1 === box.p2 || (box.kind === 'rect' && box.t1 === box.t2);
+
 /** How many digits a price step has: 0.10 has one, 0.0005 has four. */
 function decimals(tick: number): number {
   for (let d = 0; d < 12; d++) {
@@ -64,7 +67,8 @@ function decimals(tick: number): number {
   return 12;
 }
 
-type Grip = { id: string; start: Line; part: 'first' | 'second' | 'all'; x: number; y: number; moved: boolean };
+/** part: the number of the handle that is held, or the whole line. */
+type Grip = { id: string; start: Line; part: number | 'all'; x: number; y: number; moved: boolean };
 
 /** Owns the chart: price data, drawing with mouse or finger, and moving lines. */
 export class ChartController {
@@ -75,6 +79,8 @@ export class ChartController {
   private readonly trades: BigTradeLayer;
   private readonly minutes: StrongMinuteLayer;
   private pointed: string | null = null;
+  /** The chart was removed: nothing may draw on it anymore. */
+  private gone = false;
   private readonly stopListening = new AbortController();
   private stopStream: () => void = () => {};
   private readonly ticker: ReturnType<typeof setInterval>;
@@ -130,7 +136,7 @@ export class ChartController {
     });
     this.candles.attachPrimitive(this.minutes);
     this.candles.attachPrimitive(this.trades);
-    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', inks: {} });
+    this.layer = new LineLayer(this.projection, { handle: '', alert: '', price: '', onAlert: '', onLine: '', up: '', down: '', inks: {} });
     this.candles.attachPrimitive(this.layer);
     this.layer.countdown = () => {
       const last = this.bars.at(-1);
@@ -152,6 +158,7 @@ export class ChartController {
   }
 
   destroy(): void {
+    this.gone = true;
     this.load++;
     this.stopStream();
     this.trades.feed?.stop();
@@ -201,6 +208,8 @@ export class ChartController {
       price: colors.price,
       onAlert: colors.onAlert,
       onLine: colors.onLine,
+      up: colors.up,
+      down: colors.down,
       inks: colors.inks,
     };
     this.minutes.colors = this.trades.colors = { buy: colors.up, sell: colors.down };
@@ -386,6 +395,8 @@ export class ChartController {
     },
     width: () => this.chart.timeScale().width(),
     format: (price) => price.toFixed(this.digits),
+    bars: (a, b) => Math.round(Math.abs((this.indexOf(b) ?? 0) - (this.indexOf(a) ?? 0))),
+    digits: () => this.digits,
   };
 
   private roundPrice(price: number): number {
@@ -425,6 +436,7 @@ export class ChartController {
 
   /** Follow the trades of a coin and mark the big ones. null: stop. */
   followTrades(symbol: string | null): void {
+    if (this.gone) return;
     this.trades.feed?.stop();
     this.trades.feed = symbol ? new TradeFeed(symbol, () => this.trades.refresh()) : null;
     this.point(null);
@@ -439,6 +451,7 @@ export class ChartController {
 
   /** Mark the strongest minutes of the past 3 days. null: stop. */
   followMinutes(symbol: string | null): void {
+    if (this.gone) return;
     this.minutes.feed?.stop();
     this.minutes.feed = symbol ? new MinuteFeed(symbol, serverTime, () => this.minutes.refresh()) : null;
     this.point(null);
@@ -527,15 +540,31 @@ export class ChartController {
       (a, b) => Number(b.id === this.layer.selected) - Number(a.id === this.layer.selected),
     );
     for (const drawing of ordered) {
-      if (drawing.kind === 'trend') {
-        const ends = handlesOf(drawing, this.projection);
-        const near = ends.findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < reach + 4);
-        if (near >= 0) return { drawing, part: near === 0 ? 'first' : 'second' };
+      if (drawing.kind === 'trend' || isBox(drawing)) {
+        const near = handlesOf(drawing, this.projection).findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) < reach + 4);
+        if (near >= 0) return { drawing, part: near };
+      }
+      if (isBox(drawing)) {
+        const box = boxOf(drawing, this.projection);
+        if (box && distanceToBox(box, x, y) < reach) return { drawing, part: 'all' };
+        continue;
       }
       const shape = shapeOf(drawing, this.projection);
       if (shape && distanceTo(shape, x, y) < reach) return { drawing, part: 'all' };
     }
     return null;
+  }
+
+  /** The smallest shape around a point. Its inside gives way to lines and marks. */
+  private around(x: number, y: number): Drawing | null {
+    let best: { drawing: Drawing; size: number } | null = null;
+    for (const drawing of this.layer.drawings) {
+      const box = isBox(drawing) ? boxOf(drawing, this.projection) : null;
+      if (!box || !isInside(box, x, y)) continue;
+      const size = (box.right - box.left) * (box.bottom - box.top);
+      if (!best || size < best.size) best = { drawing, size };
+    }
+    return best?.drawing ?? null;
   }
 
   private down(e: PointerEvent): void {
@@ -547,7 +576,7 @@ export class ChartController {
       if (this.tool === 'horizontal') {
         this.finish({ kind: 'horizontal', t1: 0, p1: point.price, t2: 0, p2: point.price, extend: true });
       } else if (this.anchor) {
-        this.finishTrend(point);
+        this.finishLine(point);
       } else {
         this.anchor = { ...point, x, y };
         this.preview(point);
@@ -560,8 +589,14 @@ export class ChartController {
       const { drawing, part } = found;
       this.grip = { id: drawing.id, start: { ...drawing }, part, x, y, moved: false };
     }
-    this.point(found ? null : this.markAt(x, y, e.pointerType === 'touch' ? 10 : 2));
-    this.events.onSelect(found?.drawing.id ?? null);
+    const mark = found ? null : this.markAt(x, y, e.pointerType === 'touch' ? 10 : 2);
+    const shape = found || mark ? null : this.around(x, y);
+    // The first press inside a shape selects it and still scrolls the chart. After that, it moves the shape.
+    if (shape && shape.id === this.layer.selected && !shape.locked) {
+      this.grip = { id: shape.id, start: { ...shape }, part: 'all', x, y, moved: false };
+    }
+    this.point(mark);
+    this.events.onSelect((found?.drawing ?? shape)?.id ?? null);
   }
 
   private move(e: PointerEvent): void {
@@ -576,7 +611,9 @@ export class ChartController {
     const found = this.inside(e) ? this.find(x, y, 7) : null;
     const mark = !found && this.inside(e) ? this.markAt(x, y, 2) : null;
     this.point(mark);
-    this.setCursor(!found ? (mark ? 'pointer' : '') : found.drawing.locked ? 'pointer' : found.part === 'all' ? 'move' : 'grab');
+    const shape = !found && !mark && this.inside(e) ? this.around(x, y) : null;
+    const holds = shape !== null && shape.id === this.layer.selected && !shape.locked;
+    this.setCursor(!found ? (mark ? 'pointer' : holds ? 'move' : '') : found.drawing.locked ? 'pointer' : found.part === 'all' ? 'move' : 'grab');
     if ((found?.drawing.id ?? null) !== this.layer.hovered) {
       this.layer.hovered = found?.drawing.id ?? null;
       this.layer.refresh();
@@ -588,7 +625,7 @@ export class ChartController {
       // Press, drag and let go also draws a line, which is easier with a finger.
       const [x, y] = this.position(e);
       const point = this.pointAt(x, y);
-      if (point && Math.hypot(x - this.anchor.x, y - this.anchor.y) > 12) this.finishTrend(point);
+      if (point && Math.hypot(x - this.anchor.x, y - this.anchor.y) > 12) this.finishLine(point);
     }
     this.release();
   }
@@ -609,7 +646,7 @@ export class ChartController {
     if (!point || !origin) return;
     grip.moved = true;
     const line = { ...grip.start };
-    if (line.kind !== 'trend') {
+    if (line.kind !== 'trend' && !isBox(line)) {
       line.p1 = line.p2 = point.price;
     } else if (grip.part === 'all') {
       const dt = point.time - origin.time;
@@ -618,22 +655,25 @@ export class ChartController {
       line.t2 += dt;
       line.p1 = this.roundPrice(line.p1 + dp);
       line.p2 = this.roundPrice(line.p2 + dp);
-    } else if (grip.part === 'first') {
-      if (point.time >= line.t2) return; // keep the first point on the left
-      line.t1 = point.time;
-      line.p1 = point.price;
     } else {
-      if (point.time <= line.t1) return;
-      line.t2 = point.time;
-      line.p2 = point.price;
+      const [t, p] = CORNERS[grip.part];
+      line[t] = point.time;
+      line[p] = point.price;
+      // Keep the first point of a trend line on the left, and never fold a shape flat.
+      if (isBox(line) ? isFlat(line) : line.t1 >= line.t2) return;
     }
-    if (line.t1 < 0) return;
+    if (line.t1 < 0 || line.t2 < 0) return;
     this.layer.drawings = this.layer.drawings.map((d) => (d.id === grip.id ? { ...d, ...line, id: d.id } : d));
     this.layer.refresh();
   }
 
-  private trendTo(point: { time: number; price: number }): Line | null {
+  /** The line or shape from the first click to this point. */
+  private lineTo(point: { time: number; price: number }): Line | null {
     const a = this.anchor!;
+    if (this.tool === 'rect' || this.tool === 'range') {
+      const box: Line = { kind: this.tool, t1: a.time, p1: a.price, t2: point.time, p2: point.price, extend: false };
+      return isFlat(box) ? null : box;
+    }
     if (point.time === a.time) return null;
     const [l, r] = a.time < point.time ? [a, point] : [point, a];
     return { kind: 'trend', t1: l.time, p1: l.price, t2: r.time, p2: r.price, extend: this.tool !== 'segment' };
@@ -644,15 +684,15 @@ export class ChartController {
       const flat = { kind: 'horizontal' as const, t1: 0, p1: point.price, t2: 0, p2: point.price, extend: true };
       this.layer.draft = { ...flat, color: this.color };
     } else if (this.anchor) {
-      const line = this.trendTo(point);
+      const line = this.lineTo(point);
       this.layer.draft = line && { ...line, color: this.color };
     }
     this.layer.refresh();
   }
 
-  private finishTrend(point: { time: number; price: number }): void {
-    const line = this.trendTo(point);
-    if (line && line.t1 >= 0) this.finish(line);
+  private finishLine(point: { time: number; price: number }): void {
+    const line = this.lineTo(point);
+    if (line && line.t1 >= 0 && line.t2 >= 0) this.finish(line);
   }
 
   private finish(line: Line): void {

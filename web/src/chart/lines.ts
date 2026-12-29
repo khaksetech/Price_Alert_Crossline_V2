@@ -1,5 +1,6 @@
 import type { ISeriesPrimitive, IPrimitivePaneView, ISeriesPrimitiveAxisView, Time } from 'lightweight-charts';
-import { levelNow, priceAt, type Line } from '../line';
+import { duration, rangeText } from '../format';
+import { isBox, levelNow, priceAt, type Line } from '../line';
 import type { Drawing } from '../types';
 
 /** Turns times and prices into pixels. The chart controller provides it. */
@@ -9,6 +10,9 @@ export interface Projection {
   timeAt(x: number): number | null;
   width(): number;
   format(price: number): string;
+  /** How many candles lie between two moments. */
+  bars(a: number, b: number): number;
+  digits(): number;
 }
 
 export interface LineStyle {
@@ -18,6 +22,8 @@ export interface LineStyle {
   onAlert: string;
   /** Text on a price label that has the line's own color. */
   onLine: string;
+  up: string;
+  down: string;
   /** Darker versions of line colors, for a light background. */
   inks: Record<string, string>;
 }
@@ -32,6 +38,40 @@ export interface Shape {
   y1: number;
   x2: number;
   y2: number;
+}
+
+export interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** A price range that is this narrow still needs room for its arrow. */
+const MIN_RANGE = 28;
+
+/** The pixels a rectangle or price range covers. */
+export function boxOf(line: Line, at: Projection): Box | null {
+  const x1 = at.x(line.t1);
+  const x2 = at.x(line.t2);
+  const y1 = at.y(line.p1);
+  const y2 = at.y(line.p2);
+  if (x1 === null || x2 === null || y1 === null || y2 === null) return null;
+  const extra = line.kind === 'range' ? Math.max(0, MIN_RANGE - Math.abs(x2 - x1)) / 2 : 0;
+  return { left: Math.min(x1, x2) - extra, right: Math.max(x1, x2) + extra, top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
+}
+
+export const isInside = (b: Box, x: number, y: number) => x > b.left && x < b.right && y > b.top && y < b.bottom;
+
+/** Distance to the nearest side of a box. */
+export function distanceToBox(b: Box, x: number, y: number): number {
+  const side = (x1: number, y1: number, x2: number, y2: number) => distanceTo({ x1, y1, x2, y2 }, x, y);
+  return Math.min(
+    side(b.left, b.top, b.right, b.top),
+    side(b.left, b.bottom, b.right, b.bottom),
+    side(b.left, b.top, b.left, b.bottom),
+    side(b.right, b.top, b.right, b.bottom),
+  );
 }
 
 /** Where a line runs across the visible chart, or null when it is out of view. */
@@ -102,6 +142,7 @@ export class LineLayer implements ISeriesPrimitive<Time> {
       };
     };
     this.labels = this.drawings
+      .filter((d) => !isBox(d))
       .filter((d) => d.kind !== 'trend' || d.id === this.selected || d.alert?.status === 'active')
       .filter((d) => levelNow(d) > 0)
       .map((d) => label(d));
@@ -126,8 +167,75 @@ export class LineLayer implements ISeriesPrimitive<Time> {
   }
 
   private draw(ctx: CanvasRenderingContext2D): void {
-    for (const drawing of this.drawings) this.drawLine(ctx, drawing, drawing);
-    if (this.draft) this.drawLine(ctx, this.draft, null);
+    // Shapes first, so that lines stay visible on top of them.
+    const shapes = this.drawings.filter(isBox);
+    // The selected shape is above the others.
+    shapes.sort((a, b) => Number(a.id === this.selected) - Number(b.id === this.selected));
+    for (const d of shapes) this.drawBox(ctx, d, d);
+    for (const d of this.drawings) if (!isBox(d)) this.drawLine(ctx, d, d);
+    if (!this.draft) return;
+    if (isBox(this.draft)) this.drawBox(ctx, this.draft, null);
+    else this.drawLine(ctx, this.draft, null);
+  }
+
+  private drawBox(ctx: CanvasRenderingContext2D, line: Draft, saved: Drawing | null): void {
+    const box = boxOf(line, this.at);
+    if (!box || box.right < 0 || box.left > this.at.width()) return;
+    const strong = !saved || saved.id === this.selected || saved.id === this.hovered;
+    const measure = line.kind === 'range';
+    const rises = line.p2 >= line.p1;
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = measure ? (rises ? this.style.up : this.style.down) : (this.style.inks[line.color] ?? line.color);
+    ctx.globalAlpha = 0.14;
+    ctx.fillRect(box.left, box.top, width, height);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = strong ? 2 : 1.4;
+    if (measure) {
+      const middle = (box.left + box.right) / 2;
+      const [from, to] = rises ? [box.bottom, box.top] : [box.top, box.bottom];
+      const tip = Math.min(7, height / 2) * (rises ? 1 : -1);
+      ctx.beginPath();
+      ctx.moveTo(box.left, box.top);
+      ctx.lineTo(box.right, box.top);
+      ctx.moveTo(box.left, box.bottom);
+      ctx.lineTo(box.right, box.bottom);
+      ctx.moveTo(middle, from);
+      ctx.lineTo(middle, to);
+      ctx.moveTo(middle - 5, to + tip);
+      ctx.lineTo(middle, to);
+      ctx.lineTo(middle + 5, to + tip);
+      ctx.stroke();
+      this.drawMeasure(ctx, line, box, rises);
+    } else {
+      ctx.strokeRect(box.left, box.top, width, height);
+    }
+    if (strong && !saved?.locked) this.drawHandles(ctx, line);
+    ctx.restore();
+  }
+
+  /** How far price moved, how many candles and how long: beside the end of the arrow. */
+  private drawMeasure(ctx: CanvasRenderingContext2D, line: Line, box: Box, above: boolean): void {
+    const bars = this.at.bars(line.t1, line.t2);
+    const rows = [rangeText(line, this.at.digits())];
+    if (bars) rows.push(`${bars} ${bars === 1 ? 'candle' : 'candles'}, ${duration(Math.abs(line.t2 - line.t1))}`);
+    ctx.save();
+    ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const width = Math.max(...rows.map((r) => ctx.measureText(r).width)) + 18;
+    const height = rows.length * 16 + 9;
+    const middle = (box.left + box.right) / 2;
+    const x = Math.max(4, Math.min(this.at.width() - width - 4, middle - width / 2));
+    // Outside the shape. When there is no room above the chart, inside it.
+    const y = above ? (box.top - height - 9 < 2 ? Math.max(2, box.top + 9) : box.top - height - 9) : box.bottom + 9;
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, 7);
+    ctx.fill();
+    ctx.fillStyle = this.style.onLine;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    rows.forEach((row, i) => ctx.fillText(row, x + width / 2, y + 13 + i * 16));
+    ctx.restore();
   }
 
   private drawLine(ctx: CanvasRenderingContext2D, line: Draft, saved: Drawing | null): void {
@@ -205,9 +313,18 @@ export class LineLayer implements ISeriesPrimitive<Time> {
 const BELL = 
   'M12 1.5a2 2 0 0 0-2 2v.6A7 7 0 0 0 5 11v5l-2.5 3v1.5h19V19L19 16v-5a7 7 0 0 0-5-6.9v-.6a2 2 0 0 0-2-2ZM9 22a3 3 0 0 0 6 0Z';
 
+/** Which time and which price of a line a handle moves. The same order as handlesOf(). */
+export const CORNERS = [
+  ['t1', 'p1'],
+  ['t2', 'p2'],
+  ['t1', 'p2'],
+  ['t2', 'p1'],
+] as const;
+
 export function handlesOf(line: Line, at: Projection): [number, number][] {
-  const points: [number | null, number | null][] =
-    line.kind !== 'trend'
+  const points: [number | null, number | null][] = isBox(line)
+    ? CORNERS.map(([t, p]) => [at.x(line[t]), at.y(line[p])])
+    : line.kind !== 'trend'
       ? [[at.width() / 2, at.y(line.p1)]]
       : [
           [at.x(line.t1), at.y(line.p1)],

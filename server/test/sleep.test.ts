@@ -432,6 +432,20 @@ test('the watchlist belongs to the account and two devices can change it togethe
   assert.deepEqual(await list(), [], 'an empty list stays empty');
 });
 
+test('rectangles and price ranges are saved as drawn and have no alert', async () => {
+  const at = Date.UTC(2026, 0, 5);
+  for (const kind of ['rect', 'range']) {
+    // From right to left and down: the order says which way was measured.
+    const shape = { symbol: 'BTCUSDT', kind, t1: at + 7_200_000, p1: 120, t2: at, p2: 90, extend: false, color: '#3366cc' };
+    const id = randomUUID();
+    await api('PUT', `/api/drawings/${id}`, shape);
+    const saved = (await api('GET', '/api/everything')).drawings.find((d: any) => d.id === id);
+    assert.deepEqual([saved.kind, saved.t1, saved.p1, saved.t2, saved.p2, saved.alert], [kind, shape.t1, 120, at, 90, null]);
+    await assert.rejects(api('POST', `/api/drawings/${id}/alert`, { note: '' }), /have no alert/);
+    await api('DELETE', `/api/drawings/${id}`);
+  }
+});
+
 test('people cannot read or change each other’s lines', async () => {
   const id = await draw({ p1: 900, p2: 900 });
   const mine = token;

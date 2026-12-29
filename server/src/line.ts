@@ -25,8 +25,9 @@ export interface Line {
   /**
    * horizontal and trend are drawn lines: any touch counts.
    * above and below are price alerts at p1: price must come from the other side.
+   * rect and range are shapes with two corners. They have no alert.
    */
-  kind: 'horizontal' | 'trend' | 'above' | 'below';
+  kind: 'horizontal' | 'trend' | 'above' | 'below' | 'rect' | 'range';
   t1: number;
   p1: number;
   t2: number;
@@ -36,6 +37,9 @@ export interface Line {
   /** Price alerts only: wait until a candle of this length closes past the price. Empty: a cross is enough. */
   timeframe?: Timeframe | null;
 }
+
+/** A rectangle, or the measurement of a price range. */
+export const isBox = (line: Pick<Line, 'kind'>) => line.kind === 'rect' || line.kind === 'range';
 
 /** Price of the line at a moment in time. */
 export function priceAt(line: Line, t: number): number {

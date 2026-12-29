@@ -1,5 +1,5 @@
-import { coinName, isPriceAlert, lineName, pair, percent, price, sideOf, when } from '../format';
-import { hasEnded, levelNow } from '../line';
+import { boxText, coinName, isPriceAlert, lineName, pair, percent, price, sideOf, swatchOf, when } from '../format';
+import { hasEnded, isBox, levelNow } from '../line';
 import { useQuote } from '../prices';
 import { hitTitle, lateBy, removeAlert, setAlert } from '../server';
 import { setState, useStore } from '../store';
@@ -53,38 +53,41 @@ export function LineRow({ line, small }: { line: Drawing; small?: boolean }) {
   const status = line.alert?.status ?? 'none';
   const [label, look] = STATUS[status];
   const armed = status === 'active';
+  const box = isBox(line);
   const ended = hasEnded(line) && !armed;
   const saving = useStore((s) => s.saving.includes(line.id));
   const blind = useStore((s) => s.blind?.sides.includes(sideOf(line.symbol)) ?? false);
   return (
     <li className="row">
       <button className="row-open" onClick={() => openLine(line)}>
-        <span className="line-swatch" style={{ background: line.color }} />
+        <span className="line-swatch" style={{ background: swatchOf(line) }} />
         <span className="row-copy">
           <strong>
             {coinName(line.symbol)} {lineName(line).toLowerCase()} {isPriceAlert(line) && price(target)}
             {line.locked && <Icon name="lock" size={13} />}
           </strong>
           <small>
-            {isPriceAlert(line) ? quote && `${price(quote.last)} now` : <span className="mono">{price(target)}</span>}
-            {ended ? ' (line has ended)' : away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
+            {isPriceAlert(line) ? quote && `${price(quote.last)} now` : <span className="mono">{box ? boxText(line) : price(target)}</span>}
+            {box ? '' : ended ? ' (line has ended)' : away !== undefined && ` (${away.toFixed(away < 1 ? 2 : 1)}% away)`}
           </small>
           {!small && armed && <small>{saving ? 'Saving the alert' : `Since ${when(line.alert!.armedAt)}`}</small>}
           {line.alert?.note && <small>{line.alert.note}</small>}
         </span>
-        {!small && <span className={`pill ${armed && blind ? 'bad' : armed && saving ? '' : look}`}>{armed && saving ? 'Saving' : armed && blind ? 'No prices' : label}</span>}
+        {!small && !box && <span className={`pill ${armed && blind ? 'bad' : armed && saving ? '' : look}`}>{armed && saving ? 'Saving' : armed && blind ? 'No prices' : label}</span>}
       </button>
       <span className="row-actions">
-        <button
-          className="icon-button"
-          aria-pressed={armed}
-          disabled={ended}
-          aria-label={armed ? 'Turn off alert' : 'Set alert'}
-          title={ended ? 'This line has ended. Extend it right on the chart first' : armed ? 'Turn off alert' : 'Set alert'}
-          onClick={() => (armed ? removeAlert(line.id) : setAlert(line.id, line.alert?.note ?? ''))}
-        >
-          <Icon name="bell" size={15} />
-        </button>
+        {!box && (
+          <button
+            className="icon-button"
+            aria-pressed={armed}
+            disabled={ended}
+            aria-label={armed ? 'Turn off alert' : 'Set alert'}
+            title={ended ? 'This line has ended. Extend it right on the chart first' : armed ? 'Turn off alert' : 'Set alert'}
+            onClick={() => (armed ? removeAlert(line.id) : setAlert(line.id, line.alert?.note ?? ''))}
+          >
+            <Icon name="bell" size={15} />
+          </button>
+        )}
         {!small && (
           <button className="icon-button danger" aria-label={isPriceAlert(line) ? 'Delete price alert' : 'Delete line'} title="Delete" onClick={() => deleteLine(line)}>
             <Icon name="trash" size={15} />

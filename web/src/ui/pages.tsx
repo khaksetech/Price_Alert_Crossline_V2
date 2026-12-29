@@ -176,7 +176,7 @@ export function Lines() {
       </div>
       {tab === 'all' ? (
         lines.length ? (
-          <LineList title="All lines" about="Every line you drew, newest first. Press a bell to set an alert." lines={lines} />
+          <LineList title="All lines" about="Everything you drew, newest first. Press a bell to set an alert." lines={lines} />
         ) : (
           <section className="content-card">
             <Empty title="No lines yet" text="Lines you draw on the chart appear here." {...toChart} />

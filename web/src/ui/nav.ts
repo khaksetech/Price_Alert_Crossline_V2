@@ -1,3 +1,4 @@
+import { isBox } from '../line';
 import { findTwin } from '../binance';
 import { coinName, sideOf, type Side } from '../format';
 import { markSeen } from '../server';
@@ -20,7 +21,9 @@ export function pickCoin(symbol: string): void {
 }
 
 export function openLine(line: Drawing): void {
-  setState({ symbol: line.symbol, selected: line.id, view: 'chart' });
+  // A shape has a place in time, so scroll to it.
+  const focus = isBox(line) ? { symbol: line.symbol, time: (line.t1 + line.t2) / 2 } : null;
+  setState({ symbol: line.symbol, selected: line.id, view: 'chart', focus });
 }
 
 export function openHit(event: HitEvent): void {

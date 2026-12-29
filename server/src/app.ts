@@ -6,7 +6,7 @@ import { checkPassword, hashPassword, Limiter, Tokens } from './auth.js';
 import { checkSources } from './check.js';
 import type { Db } from './db.js';
 import type { Engine, Side } from './engine.js';
-import { TIMEFRAMES, type Line, type Timeframe } from './line.js';
+import { isBox, TIMEFRAMES, type Line, type Timeframe } from './line.js';
 import { UnknownSymbol, type Market } from './market.js';
 import { TelegramProblem, type Telegram } from './telegram.js';
 
@@ -43,7 +43,7 @@ const OwnBot = z.object({ token: BotToken.optional(), chat: ChatId });
 
 const DrawingBody = z.object({
   symbol: SymbolName,
-  kind: z.enum(['horizontal', 'trend', 'above', 'below']),
+  kind: z.enum(['horizontal', 'trend', 'above', 'below', 'rect', 'range']),
   t1: Time,
   p1: Price,
   t2: Time,
@@ -260,7 +260,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (body.kind === 'trend' && body.t1 === body.t2) {
       throw new Refusal(400, 'A trend line needs two points at different times');
     }
-    if (body.t1 > body.t2) [body.t1, body.p1, body.t2, body.p2] = [body.t2, body.p2, body.t1, body.p1];
+    // A shape keeps its order: a price range is measured from its first point to its second.
+    if (body.t1 > body.t2 && !isBox(body)) [body.t1, body.p1, body.t2, body.p2] = [body.t2, body.p2, body.t1, body.p1];
 
     const from = moment(at);
     const version = randomUUID();
@@ -317,6 +318,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const drawing = await db.tx(async (query) => {
       const [d] = await query('select * from drawings where id = $1 and user_id = $2', [id, userId]);
       if (!d) throw new Refusal(404, 'This line no longer exists');
+      if (isBox(d as Line)) throw new Refusal(400, 'Rectangles and price ranges have no alert');
       if (d.kind === 'trend' && !d.extend && d.t2 <= from) {
         throw new Refusal(400, 'This trend line has already ended. Turn on “Extend right” first');
       }

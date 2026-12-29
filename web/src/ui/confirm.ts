@@ -1,5 +1,5 @@
-import { coinName, isPriceAlert, lineName, price } from '../format';
-import { levelNow } from '../line';
+import { boxText, coinName, isPriceAlert, lineName, price } from '../format';
+import { isBox, levelNow } from '../line';
 import { clearEvents, removeDrawing, setCoin, telegramStop } from '../server';
 import { setState, toast } from '../store';
 import type { Drawing } from '../types';
@@ -10,8 +10,8 @@ export function deleteLine(line: Drawing): void {
   const watched = line.alert?.status === 'active';
   setState({
     confirm: {
-      title: isPriceAlert(line) ? 'Delete this price alert?' : 'Delete this line?',
-      text: `${coinName(line.symbol)} ${lineName(line).toLowerCase()} ${isPriceAlert(line) ? '' : 'at '}${price(levelNow(line))}. ${
+      title: isPriceAlert(line) ? 'Delete this price alert?' : isBox(line) ? `Delete this ${lineName(line).toLowerCase()}?` : 'Delete this line?',
+      text: `${coinName(line.symbol)} ${lineName(line).toLowerCase()} ${isPriceAlert(line) || isBox(line) ? '' : 'at '}${isBox(line) ? boxText(line) : price(levelNow(line))}. ${
         !watched ? 'You cannot undo this.' : isPriceAlert(line) ? 'It is on now.' : 'Its alert is on and will be deleted too.'
       }`,
       yes: 'Yes, delete',

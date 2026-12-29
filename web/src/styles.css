@@ -980,6 +980,88 @@ input:focus {
   padding: 9px 12px;
   border-bottom: 1px solid var(--line-soft);
 }
+.toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tool-menu {
+  position: relative;
+}
+.tool-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--strip);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.tool-button svg:first-child {
+  color: var(--accent);
+}
+.tool-button svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.tool-button.on,
+.tool-button[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--accent-fill) 45%, transparent);
+  color: var(--accent);
+}
+.tool-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 8;
+  display: grid;
+  gap: 6px;
+  width: 228px;
+  max-height: min(460px, calc(100dvh - 230px));
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card-a);
+  box-shadow: var(--shadow);
+}
+.tool-list > div + div {
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+.tool-list h3 {
+  margin: 0;
+  padding: 3px 9px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.tool-list button {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 9px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.tool-list button[role='menuitemradio'][aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent-fill) 16%, transparent);
+  color: var(--accent);
+}
+.tool-list button svg:last-child:not(:first-child) {
+  color: var(--accent);
+}
 .ohlc-strip {
   display: flex;
   align-items: center;
@@ -1552,6 +1634,7 @@ dialog.confirm {
   }
   .icon-button:not(.danger):hover,
   .segmented button:hover,
+  .tool-list button:hover,
   .row-remove:hover,
   .dialog-close:hover {
     color: var(--accent);
@@ -1645,19 +1728,14 @@ dialog.confirm {
     min-height: 36px;
     padding: 0;
   }
-  .segmented.draw-tools button {
-    min-width: 0;
-    width: 32px;
+  .tool-button,
+  .panel-toggle button {
     min-height: 36px;
-    padding: 0;
   }
 }
 @media (min-width: 1000px) and (max-width: 1079px) and (orientation: landscape) {
   .segmented.timeframes button {
     font-size: 12px;
-  }
-  .segmented.draw-tools button {
-    width: 29px;
   }
 }
 /* Safari zooms into the page when the letters of a field are smaller than this. */
@@ -1777,8 +1855,27 @@ dialog.confirm {
     gap: 6px;
     padding: 7px;
   }
-  .segmented.timeframes button,
-  .segmented.draw-tools button {
+  .tool-button {
+    width: 100%;
+    min-height: 38px;
+  }
+  .tool-menu {
+    flex: 1;
+  }
+  .tool-list {
+    left: 0;
+    width: auto;
+    max-height: max(200px, calc(100dvh - 312px));
+  }
+  .tool-list button {
+    min-height: 42px;
+  }
+  .inspector.shape .inspector-copy {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+  .segmented.timeframes button {
     flex: 1;
     min-width: 0;
     min-height: 36px;
